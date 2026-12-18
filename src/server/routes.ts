@@ -29,6 +29,9 @@ export const snapshotRoute = (
     const root = url.searchParams.get("root")
     if (!root) return new Response("root 파라미터 필요", { status: 400 })
     const skip = Number(url.searchParams.get("skip") ?? "0") || 0
+    // limit: live refresh 시 이미 로드된 수만큼 재요청 (서버에서 최대 5000으로 클램프)
+    const limitRaw = url.searchParams.get("limit")
+    const limit = limitRaw != null ? Number(limitRaw) || 0 : undefined
 
     const snapshot = yield* SnapshotService
     const selection = yield* SelectionService
@@ -36,7 +39,7 @@ export const snapshotRoute = (
     const selExit = yield* Effect.exit(selection.read(root))
     const selData: SelectionData = selExit._tag === "Success" ? (selExit.value ?? {}) : {}
 
-    return yield* okOrError(snapshot.getSnapshot(root, selData, skip), (data) =>
+    return yield* okOrError(snapshot.getSnapshot(root, selData, skip, limit), (data) =>
       Response.json(data),
     )
   })

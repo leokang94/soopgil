@@ -5,7 +5,7 @@ import type { SelectionData } from "./schemas.ts"
 export const SELECTION_PATH = ".git-graph/selection.json"
 
 // Focus: 선택이 없거나 정확히 [@main, @current] 순열인 경우
-export function isFocus(branches: string[] | null | undefined): boolean {
+export function isFocus(branches: readonly string[] | null | undefined): boolean {
   if (!branches || branches.length === 0) return true
   if (branches.length === 2) {
     return (
@@ -17,12 +17,12 @@ export function isFocus(branches: string[] | null | undefined): boolean {
 }
 
 // All: 정확히 [@all] 한 항목만 있는 경우
-export function isAll(branches: string[] | null | undefined): boolean {
+export function isAll(branches: readonly string[] | null | undefined): boolean {
   return !!(branches && branches.length === 1 && branches[0] === "@all")
 }
 
 // 상태 표시줄 레이블 — gg의 ViewLabel과 동일
-export function viewLabel(branches: string[] | null | undefined): string {
+export function viewLabel(branches: readonly string[] | null | undefined): string {
   if (isFocus(branches)) return "Focus"
   if (isAll(branches)) return "All"
   return `${branches?.length} branches`

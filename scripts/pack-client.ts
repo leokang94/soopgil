@@ -58,4 +58,14 @@ async function main() {
   console.log(`_static.ts 생성 완료 (${files.length}개 파일)`)
 }
 
-await main()
+// 커밋되는 _static.ts 는 빈 placeholder 여야 한다 — 생성본이 커밋되면 dist/ 가 없는
+// clean checkout(CI 포함)에서 tsc·bun test 가 import 를 해석하지 못해 깨진다.
+// 그래서 build 는 compile 직후 `--reset` 으로 placeholder 를 되돌린다.
+const PLACEHOLDER = `// 자동 생성 — scripts/pack-client.ts 가 build 중에만 채우고 끝나면 이 placeholder 로 되돌린다.
+// 비어 있으면 서버는 dist/client/ 를 디스크에서 읽는다.
+
+export const staticFiles = new Map<string, string>()
+`
+
+if (process.argv.includes("--reset")) await Bun.write(outputPath, PLACEHOLDER)
+else await main()

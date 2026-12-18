@@ -146,4 +146,66 @@ describe("snapshot: 브랜치와 태그", () => {
     expect(page1.commits.length).toBe(6) // 5 + root
     expect(page2.commits.length).toBe(3) // 나머지
   })
+
+  it("pagination: 작업 트리 행은 첫 페이지에만 오고 skip 은 commit 개수만 센다", async () => {
+    for (let i = 0; i < 4; i++) await commit(dir, `commit ${i}`)
+    await writeFile(join(dir, "dirty.txt"), "wip")
+    const sel = { branches: ["@all"] }
+    const page1 = await runSnapshot(SnapshotService.use((s) => s.getSnapshot(dir, sel, 0, 2)))
+    expect(page1.commits.map((c) => c.subject)).toEqual([
+      "Uncommitted changes",
+      "commit 3",
+      "commit 2",
+    ])
+    // 클라이언트는 작업 트리 행을 빼고 skip 을 센다 — 두 번째 페이지에 작업 트리 행이 다시 오면 안 된다
+    const page2 = await runSnapshot(SnapshotService.use((s) => s.getSnapshot(dir, sel, 2, 2)))
+    expect(page2.commits.map((c) => c.subject)).toEqual(["commit 1", "commit 0"])
+  })
+})
+
+describe("snapshot: limit 파라미터", () => {
+  let dir: string
+
+  beforeEach(async () => {
+    dir = await makeRepo()
+    // 10개의 커밋 생성
+    for (let i = 0; i < 10; i++) await commit(dir, `commit ${i}`)
+  })
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true })
+  })
+
+  it("limit이 없으면 기본 PAGE_SIZE 적용", async () => {
+    const snap = await runSnapshot(
+      SnapshotService.use((s) => s.getSnapshot(dir, { branches: ["@all"] }, 0)),
+    )
+    // PAGE_SIZE(400)보다 적으므로 전부 반환
+    expect(snap.commits.length).toBe(10)
+    expect(snap.hasMore).toBe(false)
+  })
+
+  it("limit=3이면 최대 3개만 반환", async () => {
+    const snap = await runSnapshot(
+      SnapshotService.use((s) => s.getSnapshot(dir, { branches: ["@all"] }, 0, 3)),
+    )
+    expect(snap.commits.length).toBe(3)
+    expect(snap.hasMore).toBe(true)
+  })
+
+  it("limit=5000으로 클램프: 10개 모두 반환", async () => {
+    const snap = await runSnapshot(
+      SnapshotService.use((s) => s.getSnapshot(dir, { branches: ["@all"] }, 0, 5000)),
+    )
+    expect(snap.commits.length).toBe(10)
+    expect(snap.hasMore).toBe(false)
+  })
+
+  it("limit=1이면 최대 1개만 반환 (최솟값 클램프 없음)", async () => {
+    const snap = await runSnapshot(
+      SnapshotService.use((s) => s.getSnapshot(dir, { branches: ["@all"] }, 0, 1)),
+    )
+    expect(snap.commits.length).toBe(1)
+    expect(snap.hasMore).toBe(true)
+  })
 })
