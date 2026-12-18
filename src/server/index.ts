@@ -1,4 +1,8 @@
 import { Layer, ManagedRuntime } from "effect"
+// 빌드 시 pack-client.ts 가 채우는 에셋 맵 — bun build --compile 이 이 파일을 추적해서
+// `with { type: "file" }` 임포트를 바이너리에 내장한다.
+// 비어 있으면 디스크 기반 서빙으로 폴백한다.
+import { staticFiles as bundledFiles } from "./_static.ts"
 import { isAuthenticated, tryTokenExchange, unauthorized } from "./auth.ts"
 import {
   getSelectionRoute,
@@ -18,8 +22,8 @@ import { WatchServiceLive } from "./services/watch.ts"
 export interface ServerOptions {
   port: number
   token: string
-  // BunFile をそのまま Response に渡せる (Blob の派生)
-  staticFiles?: Map<string, Bun.BunFile>
+  // 테스트에서 직접 주입할 때 사용; 없으면 bundledFiles 가 사용됨
+  staticFiles?: Map<string, string>
 }
 
 const AppLayer = Layer.mergeAll(
@@ -42,30 +46,49 @@ function guessMime(path: string): string {
   return "application/octet-stream"
 }
 
-async function serveStatic(url: URL, staticFiles?: Map<string, Bun.BunFile>): Promise<Response> {
+// staticFiles が文字列パス (with { type: "file" } の値) の Map
+// サイズ 0 なら dist/client/ をディスクから読む (開発環境・ソース直接実行)
+async function serveStatic(url: URL, files: Map<string, string>): Promise<Response> {
   const reqPath = url.pathname === "/" ? "/index.html" : url.pathname
   const key = reqPath.startsWith("/") ? reqPath.slice(1) : reqPath
 
-  if (staticFiles) {
-    const file = staticFiles.get(key)
-    if (!file) return new Response("Not found", { status: 404 })
-    return new Response(file, { headers: { "Content-Type": guessMime(key) } })
-  }
-
-  const filePath = new URL(`../../dist/client/${key}`, import.meta.url)
-  const file = Bun.file(filePath)
-  if (!(await file.exists())) {
-    const index = Bun.file(new URL("../../dist/client/index.html", import.meta.url))
-    if (await index.exists()) return new Response(index)
+  if (files.size > 0) {
+    const path = files.get(key)
+    if (path) {
+      return new Response(Bun.file(path), { headers: { "Content-Type": guessMime(key) } })
+    }
+    // SPA 폴백: 알 수 없는 경로는 index.html 을 반환 (클라이언트 라우터가 처리)
+    const indexPath = files.get("index.html")
+    if (indexPath) {
+      return new Response(Bun.file(indexPath), {
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      })
+    }
     return new Response("Not found", { status: 404 })
   }
-  return new Response(file)
+
+  // 디스크 기반 — 개발 환경 또는 소스에서 직접 실행 시 (new URL 은 바이너리에서 동작하지 않음)
+  const file = Bun.file(join(import.meta.dir, "../../dist/client", key))
+  if (await file.exists()) return new Response(file)
+  // SPA 폴백
+  const index = Bun.file(join(import.meta.dir, "../../dist/client/index.html"))
+  if (await index.exists()) {
+    return new Response(index, { headers: { "Content-Type": "text/html; charset=utf-8" } })
+  }
+  return new Response("Not found", { status: 404 })
+}
+
+function join(...parts: string[]): string {
+  // path.join 대신 단순 구현 — 의존성 없이
+  return parts.join("/").replace(/\/+/g, "/")
 }
 
 export async function startServer(
   opts: ServerOptions,
 ): Promise<{ port: number; stop: () => void }> {
   const runtime = ManagedRuntime.make(AppLayer)
+  // 주입된 맵 우선, 없으면 빌드 시 내장된 맵 사용
+  const files = opts.staticFiles ?? bundledFiles
 
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -73,14 +96,17 @@ export async function startServer(
     async fetch(req): Promise<Response> {
       const url = new URL(req.url)
 
+      // 헬스 체크 — 인증 불필요
       if (url.pathname === "/health") return Response.json({ ok: true })
 
+      // 토큰 교환 (?t=TOKEN → 쿠키 설정 후 리다이렉트)
       const exchanged = tryTokenExchange(req, opts.token)
       if (exchanged) return exchanged
 
-      if (url.pathname.startsWith("/api/")) {
-        if (!isAuthenticated(req, opts.token)) return unauthorized()
+      // 쿠키 인증 — API 와 클라이언트 모두 필요
+      if (!isAuthenticated(req, opts.token)) return unauthorized()
 
+      if (url.pathname.startsWith("/api/")) {
         if (url.pathname === "/api/snapshot" && req.method === "GET")
           return runtime.runPromise(snapshotRoute(url))
         if (url.pathname === "/api/selection" && req.method === "GET")
@@ -93,11 +119,10 @@ export async function startServer(
           return runtime.runPromise(reviewSendRoute(req))
         if (url.pathname === "/api/watch" && req.method === "GET")
           return runtime.runPromise(watchRoute(url))
-
         return new Response("Not found", { status: 404 })
       }
 
-      return serveStatic(url, opts.staticFiles)
+      return serveStatic(url, files)
     },
     error(err) {
       console.error("서버 오류:", err)

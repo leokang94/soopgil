@@ -77,6 +77,13 @@ describe("server auth integration", () => {
     stop()
   })
 
+  it("쿠키 없이 비-API 경로 (GET /) → 401", async () => {
+    const srv = await startServer({ port: 0, token: TOKEN })
+    const res = await fetch(`http://127.0.0.1:${srv.port}/`)
+    expect(res.status).toBe(401)
+    srv.stop()
+  })
+
   it("?t=TOKEN으로 쿠키 교환 → 이후 쿠키로 /health 접근", async () => {
     const srv = await startServer({ port: 0, token: TOKEN })
     port = srv.port

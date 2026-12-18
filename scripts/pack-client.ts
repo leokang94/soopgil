@@ -1,6 +1,6 @@
-// Vite 빌드 결과물을 TypeScript 모듈로 패킹한다
-// bun build --compile 시 Bun이 new URL() 참조 파일을 바이너리에 내장하므로
-// 이 모듈을 임포트하는 것만으로 클라이언트 에셋이 바이너리에 포함된다
+// Vite 빌드 결과물을 _static.ts 로 패킹한다.
+// `import x from "..." with { type: "file" }` 패턴을 생성해
+// bun build --compile 이 파일을 바이너리에 내장하도록 한다.
 
 import { readdir } from "node:fs/promises"
 import { join, relative } from "node:path"
@@ -31,26 +31,26 @@ async function main() {
     process.exit(1)
   }
 
-  // 각 파일을 Uint8Array 리터럴로 직렬화하면 너무 커지므로
-  // new URL(path, import.meta.url) 패턴을 사용한다.
-  // Bun --compile 은 이 패턴을 감지해서 파일을 바이너리에 내장한다.
   const lines: string[] = [
     "// 자동 생성 — scripts/pack-client.ts 가 vite build 후 생성함. 수동 편집 금지.",
+    '// `with { type: "file" }` 임포트로 bun build --compile 시 에셋이 바이너리에 내장된다.',
     "",
-    "// 클라이언트 에셋 맵 — Bun --compile 시 new URL() 참조로 바이너리에 내장된다",
-    "export const staticFiles = new Map<string, Bun.BunFile>([",
   ]
 
-  for (const f of files) {
-    // 경로 구분자를 / 로 통일 (Windows 호환)
-    const key = f.replace(/\\/g, "/")
-    // 상대 경로: src/server/_static.ts → dist/client/
-    const relPath = `../../dist/client/${key}`
-    lines.push(
-      `  [${JSON.stringify(key)}, Bun.file(new URL(${JSON.stringify(relPath)}, import.meta.url))],`,
-    )
+  // 각 파일을 고유한 변수명(_f0, _f1, ...)으로 임포트한다
+  for (let i = 0; i < files.length; i++) {
+    const f = (files[i] ?? "").replace(/\\/g, "/")
+    // src/server/_static.ts → dist/client/ 의 상대 경로
+    const relPath = `../../dist/client/${f}`
+    lines.push(`import _f${i} from ${JSON.stringify(relPath)} with { type: "file" }`)
   }
 
+  lines.push("")
+  lines.push("export const staticFiles = new Map<string, string>([")
+  for (let i = 0; i < files.length; i++) {
+    const key = (files[i] ?? "").replace(/\\/g, "/")
+    lines.push(`  [${JSON.stringify(key)}, _f${i}],`)
+  }
   lines.push("])")
   lines.push("")
 
