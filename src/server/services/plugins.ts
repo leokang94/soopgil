@@ -99,15 +99,19 @@ export function makePluginsLayer(
       ]
 
       for (const name of cfg.plugins) {
-        try {
-          // 플러그인 경로는 런타임에 결정되므로 dynamic import가 필요하다
-          const path = name.includes("/")
-            ? resolve(name)
-            : new URL(`../../../plugins/${name}/index.ts`, import.meta.url).pathname
-          const mod = yield* Effect.promise(() => import(path) as Promise<{ default?: Plugin }>)
-          if (mod.default?.reviewTargets) providers.push(mod.default.reviewTargets)
-        } catch (e) {
-          console.error(`플러그인 로드 실패 (${name}):`, e)
+        // 플러그인 경로는 런타임에 결정되므로 dynamic import가 필요하다.
+        // try/catch는 Effect.gen 안에서 yield* 실패를 잡지 못하므로 Effect.exit으로 처리한다.
+        const path = name.includes("/")
+          ? resolve(name)
+          : new URL(`../../../plugins/${name}/index.ts`, import.meta.url).pathname
+        const loadExit = yield* Effect.exit(
+          Effect.promise(() => import(path) as Promise<{ default?: Plugin }>),
+        )
+        if (loadExit._tag === "Success") {
+          if (loadExit.value.default?.reviewTargets)
+            providers.push(loadExit.value.default.reviewTargets)
+        } else {
+          console.error(`플러그인 로드 실패 (${name}):`, loadExit.cause)
         }
       }
 

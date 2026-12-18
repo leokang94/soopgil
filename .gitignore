@@ -2,3 +2,4 @@ dist/
 node_modules/
 .git-graph/selection.json
 *.tmp
+src/server/_static.ts
