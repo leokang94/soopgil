@@ -1,0 +1,51 @@
+# soopgil
+
+soopgil (숲길, "forest path") is a local, browser-based git graph + changes viewer with review-to-agent. The CLI starts a localhost server bound to the repo you run it in and opens the UI in your browser. It replaces two older tools of the author: `gg` (Go TUI git graph) and the herdr-app mods `my-git-graph` / `my-git-changes`.
+
+## Principles
+
+- **The core depends on nothing but git and the OS.** Integrations with specific tools (herdr `hc`, tmux, Tern, omp, Claude Code, …) are **plugins**. The core ships only generic built-ins: clipboard copy, writing a file, and the OS browser opener. That opener's command is configurable.
+- Local only: the server binds `127.0.0.1` and requires a random per-server token on every request. Pass the token in the URL once; after that it lives in a cookie.
+- One codebase in TypeScript. Bun is the runtime, the server and the compiler. `bun build --compile` produces a single `soopgil` binary with the built client embedded.
+
+## Stack
+
+- Server: `Bun.serve` + Effect v4 (`effect`, `@effect/platform-bun`). Git, Watch, Selection, Agents (review targets), Config and Plugins are Effect services/layers. Errors are tagged.
+- The API contract is defined once with Effect `Schema` in `src/shared/` and imported by both server and client. Requests are JSON. Live updates use Server-Sent Events.
+- Client: SolidJS 2 (`solid-js`, `@solidjs/web`), built with Vite 8 + `@solidjs/vite-plugin`. Effect handles data fetching and error handling. Shiki runs in a web worker for highlighting.
+- Tooling: Biome (lint + format), `tsc --noEmit` (TypeScript 7), `bun test`, and GitHub Actions CI.
+
+## Layout
+
+- `src/cli/`: argument parsing, server discovery or reuse, and opening the browser.
+- `src/server/`: HTTP routes, services, git access, watch → SSE.
+- `src/shared/`: Schemas and pure logic shared by both sides (graph layout, diff parsing, search, review message).
+- `src/client/`: the Solid app.
+- `src/plugins/`: the plugin API types. First-party plugins live in `plugins/<name>/` and are bundled but disabled until the config enables them.
+- `test/`: `bun test` suites. Git tests build throwaway repos in temp dirs.
+
+## CLI
+
+- `soopgil [path]` opens the graph for the repo containing `path` (default: cwd).
+- `soopgil show <rev>` opens the changes for one commit. `soopgil diff <a>..<b>` opens a range. `soopgil status` opens the working tree.
+- Flags: `--no-open` prints the URL instead of opening it; `--port <n>`.
+- One server per user. The CLI reuses it when it is alive (state in `$XDG_STATE_HOME/soopgil/server.json`, or `~/.local/state/soopgil/server.json`) and serves any number of repos, keyed by worktree root.
+
+## Compatibility with gg
+
+- Branch selection is per worktree in `<worktree>/.git-graph/selection.json`, as `{"branches": [...], "previous": [...]}`. Entries are short ref names or the tokens `@main`, `@current` and `@all`. A missing or empty value means Focus (`@main` + `@current`, drawn first-parent when main ≠ current). The file is globally gitignored by the author's dotfiles. gg and soopgil must read and write it identically.
+
+## Config
+
+`$XDG_CONFIG_HOME/soopgil/config.json` (or `~/.config/soopgil/config.json`). Example: `{"plugins": ["herdr", "/abs/path/to/plugin.ts"], "open": ["open"]}`. Each plugin is either a first-party name or a path to a module whose default export is a plugin.
+
+## Plugin API (review targets first; other hook kinds may come later)
+
+A plugin is `{ name, reviewTargets?: ReviewTargetProvider }`. A provider lists the targets that are available right now (`id`, `label`, optional `detail`/`group`) and sends a review message to one of them. Both operations are Effects with typed errors. The core always offers the built-in targets **Copy to clipboard** and **Save to file**, then the targets of every enabled plugin. The review UI lets the user choose among them.
+
+## Conventions
+
+- Comments are in Korean, explain why rather than what, and are never work logs.
+- No defensive code for states that cannot happen. Fix root causes.
+- Every behavior change gets a `bun test` case at the level where the bug would show.
+- `bun run check` (Biome + `tsc`) and `bun test` must pass before every commit.

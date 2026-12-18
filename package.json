@@ -1,0 +1,27 @@
+{
+  "name": "soopgil",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "bun src/server/dev.ts",
+    "build": "vite build && bun scripts/pack-client.ts && bun build --compile --minify src/cli/index.ts --outfile dist/soopgil",
+    "check": "biome check && tsc --noEmit",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "@babel/core": "^8.1.8",
+    "@biomejs/biome": "^2.6.11",
+    "@solidjs/babel-plugin": "^2.0.4",
+    "@solidjs/vite-plugin": "^3.0.1",
+    "@types/bun": "^1.4.5",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4"
+  },
+  "dependencies": {
+    "@effect/platform-bun": "^4.2.1",
+    "@solidjs/web": "^2.0.5",
+    "effect": "^4.2.1",
+    "shiki": "^4.6.1",
+    "solid-js": "^2.0.5"
+  }
+}
