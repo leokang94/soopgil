@@ -45,4 +45,4 @@ bun test                # run test suite
 
 ## Release
 
-Bump `version` in `package.json`, merge, then push a `v<version>` tag. The Release workflow builds the four platform tarballs, publishes a GitHub Release, and updates `Formula/soopgil.rb` in [leokang94/homebrew-tap](https://github.com/leokang94/homebrew-tap) using the `TAP_DEPLOY_KEY` secret (a write deploy key of that repo).
+Bump `version` in `package.json`, merge, then push a `v<version>` tag. The Release workflow builds the four platform tarballs and matching Homebrew bottles, publishes a GitHub Release, and updates `Formula/soopgil.rb` in [leokang94/homebrew-tap](https://github.com/leokang94/homebrew-tap) using the `TAP_DEPLOY_KEY` secret (a write deploy key of that repo). Because the formula is bottled, `brew install` pours the prebuilt binary and never runs Homebrew's source-build checks (Xcode version etc.).
