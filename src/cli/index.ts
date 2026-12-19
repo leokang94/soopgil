@@ -7,6 +7,7 @@ import { join, resolve } from "node:path"
 import { Schema } from "effect"
 import { startServer } from "../server/index.ts"
 import { ServerStateSchema } from "../shared/schemas.ts"
+import { VERSION } from "../shared/version.ts"
 
 // ── 상태 파일 ────────────────────────────────────────────────────────────────
 
@@ -35,12 +36,24 @@ async function writeState(state: Schema.Schema.Type<typeof ServerStateSchema>): 
 
 // ── 서버 헬스 체크 ────────────────────────────────────────────────────────────
 
-async function isServerAlive(port: number): Promise<boolean> {
+// 살아 있으면 그 서버의 version 을 돌려준다. version 을 싣기 전의 옛 서버는 ""(항상 불일치)다.
+async function probeServer(port: number): Promise<string | null> {
   try {
     const res = await fetch(`http://127.0.0.1:${port}/health`, {
       signal: AbortSignal.timeout(2000),
     })
-    return res.ok
+    if (!res.ok) return null
+    const body = (await res.json()) as { version?: string }
+    return body.version ?? ""
+  } catch {
+    return null
+  }
+}
+
+function isProcessAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
   } catch {
     return false
   }
@@ -80,6 +93,7 @@ interface CliOptions {
   serverOnly: boolean
   serverOnlyPort: number
   serverOnlyToken: string
+  version: boolean
   noOpen: boolean
   port: number
   // 서브커맨드
@@ -95,6 +109,7 @@ function parseArgs(argv: string[]): CliOptions {
     serverOnly: false,
     serverOnlyPort: 0,
     serverOnlyToken: "",
+    version: false,
     noOpen: false,
     port: 0,
     path: process.cwd(),
@@ -109,6 +124,8 @@ function parseArgs(argv: string[]): CliOptions {
       opts.serverOnlyPort = Number(args[++i])
     } else if (arg === "--_token" && args[i + 1]) {
       opts.serverOnlyToken = args[++i] ?? ""
+    } else if (arg === "--version" || arg === "-v") {
+      opts.version = true
     } else if (arg === "--no-open") {
       opts.noOpen = true
     } else if (arg === "--port" && args[i + 1]) {
@@ -156,8 +173,15 @@ async function runServerMode(port: number, token: string): Promise<void> {
 
 async function acquireServer(): Promise<{ port: number; token: string }> {
   const existing = await readState()
-  if (existing && (await isServerAlive(existing.port))) {
-    return { port: existing.port, token: existing.token }
+  if (existing) {
+    const running = await probeServer(existing.port)
+    if (running === VERSION) return { port: existing.port, token: existing.token }
+    // brew upgrade 등으로 바이너리가 바뀌어도 옛 서버는 계속 살아 있다 — 내리고 새로 띄워야
+    // 새 바이너리의 UI·API 가 쓰인다. 종료를 기다리지 않으면 옛 서버가 state 를 덮어쓸 수 있다.
+    if (running !== null) {
+      process.kill(existing.pid, "SIGTERM")
+      while (isProcessAlive(existing.pid)) await Bun.sleep(50)
+    }
   }
 
   // 새 토큰과 포트를 생성해서 서버를 분리된 프로세스로 시작한다
@@ -176,7 +200,7 @@ async function acquireServer(): Promise<{ port: number; token: string }> {
   // 서버가 준비될 때까지 대기 (최대 10초)
   for (let attempt = 0; attempt < 50; attempt++) {
     await Bun.sleep(200)
-    if (await isServerAlive(port)) return { port, token }
+    if ((await probeServer(port)) !== null) return { port, token }
   }
 
   throw new Error("서버가 시작되지 않았습니다")
@@ -211,6 +235,11 @@ function buildUrl(port: number, token: string, root: string, opts: CliOptions): 
 
 async function main() {
   const opts = parseArgs(process.argv)
+
+  if (opts.version) {
+    console.log(VERSION)
+    return
+  }
 
   // 서버 모드 — CLI가 자신을 분리된 프로세스로 재실행할 때
   if (opts.serverOnly) {

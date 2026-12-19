@@ -105,8 +105,8 @@ export async function startServer(
     async fetch(req): Promise<Response> {
       const url = new URL(req.url)
 
-      // 헬스 체크 — 인증 불필요
-      if (url.pathname === "/health") return Response.json({ ok: true })
+      // 헬스 체크 — 인증 불필요. CLI 가 version 으로 업그레이드 전의 옛 서버를 가려낸다
+      if (url.pathname === "/health") return Response.json({ ok: true, version: VERSION })
 
       // 토큰 교환 (?t=TOKEN → 쿠키 설정 후 리다이렉트)
       const exchanged = tryTokenExchange(req, opts.token)
