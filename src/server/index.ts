@@ -1,4 +1,5 @@
 import { Layer, ManagedRuntime } from "effect"
+import { VERSION } from "../shared/version.ts"
 // 빌드 시 pack-client.ts 가 채우는 에셋 맵 — bun build --compile 이 이 파일을 추적해서
 // `with { type: "file" }` 임포트를 바이너리에 내장한다.
 // 비어 있으면 디스크 기반 서빙으로 폴백한다.
@@ -105,8 +106,8 @@ export async function startServer(
     async fetch(req): Promise<Response> {
       const url = new URL(req.url)
 
-      // 헬스 체크 — 인증 불필요
-      if (url.pathname === "/health") return Response.json({ ok: true })
+      // 헬스 체크 — 인증 불필요. CLI 가 version 으로 업그레이드 전의 옛 서버를 가려낸다
+      if (url.pathname === "/health") return Response.json({ ok: true, version: VERSION })
 
       // 토큰 교환 (?t=TOKEN → 쿠키 설정 후 리다이렉트)
       const exchanged = tryTokenExchange(req, opts.token)

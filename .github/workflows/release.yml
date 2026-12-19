@@ -1,0 +1,80 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    # darwin 바이너리를 codesign 해야 해서 macOS runner 에서 4개 target 을 모두 cross-compile 한다
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Check tag matches package.json version
+        run: |
+          version=$(jq -r .version package.json)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "tag $GITHUB_REF_NAME != package.json v$version" >&2
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Check (Biome + tsc)
+        run: bun run check
+
+      - name: Test
+        run: bun test
+
+      - name: Build
+        run: |
+          bunx vite build
+          bun scripts/pack-client.ts
+          mkdir -p out
+          for target in darwin-arm64 darwin-x64 linux-x64 linux-arm64; do
+            mkdir -p "build/$target"
+            bun build --compile --minify --target="bun-$target" src/cli/index.ts --outfile "build/$target/soopgil"
+            case "$target" in
+              # cross-compile 된 darwin-x64 는 bun 원본 서명이 깨진 채 나온다 — ad-hoc 으로 다시 서명한다
+              darwin-*)
+                codesign --force --sign - "build/$target/soopgil"
+                codesign --verify --strict "build/$target/soopgil"
+                ;;
+            esac
+            tar -czf "out/soopgil-v$VERSION-$target.tar.gz" -C "build/$target" soopgil
+          done
+          test "$(build/darwin-arm64/soopgil --version)" = "$VERSION"
+          (cd out && shasum -a 256 *.tar.gz > checksums.txt)
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" out/* --title "$GITHUB_REF_NAME" --generate-notes
+
+      # GITHUB_TOKEN 은 다른 repo 에 push 할 수 없다. tap repo 하나에만 write 권한이 있는 deploy key 를 쓴다.
+      - name: Bump Homebrew formula
+        env:
+          TAP_DEPLOY_KEY: ${{ secrets.TAP_DEPLOY_KEY }}
+        run: |
+          eval "$(ssh-agent -s)"
+          ssh-add - <<< "$TAP_DEPLOY_KEY"
+          ssh-keyscan github.com >> ~/.ssh/known_hosts
+          git clone git@github.com:leokang94/homebrew-tap.git tap
+          mkdir -p tap/Formula
+          bun scripts/formula.ts "$VERSION" out/checksums.txt > tap/Formula/soopgil.rb
+          cd tap
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/soopgil.rb
+          git commit -m "soopgil $VERSION"
+          git push

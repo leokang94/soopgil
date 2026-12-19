@@ -11,10 +11,13 @@ Branch selection is per worktree in `.git-graph/selection.json` and is fully com
 ## Install
 
 ```bash
-bun install
-bun run build        # produces dist/soopgil
-cp dist/soopgil ~/bin/soopgil   # or any directory on $PATH
+brew install leokang94/tap/soopgil   # macOS (arm64/x64), Linux (x64/arm64)
+brew upgrade soopgil
 ```
+
+Prebuilt binaries are also attached to each [GitHub Release](https://github.com/leokang94/soopgil/releases).
+
+From source: `bun install && bun run build` produces `dist/soopgil`.
 
 ## Usage
 
@@ -27,9 +30,10 @@ soopgil status          # open working tree changes
 # Flags
 --no-open               # print the URL instead of opening a browser
 --port <n>              # use a specific port (default: random)
+--version               # print the version
 ```
 
-One server per user; a second `soopgil` invocation reuses the running server.
+One server per user; a second `soopgil` invocation reuses the running server. After an upgrade, the first invocation replaces a server left running by the previous version.
 
 ## Development
 
@@ -38,3 +42,7 @@ bun run dev             # Vite dev client + API server with HMR
 bun run check           # Biome lint + tsc type check
 bun test                # run test suite
 ```
+
+## Release
+
+Bump `version` in `package.json`, merge, then push a `v<version>` tag. The Release workflow builds the four platform tarballs, publishes a GitHub Release, and updates `Formula/soopgil.rb` in [leokang94/homebrew-tap](https://github.com/leokang94/homebrew-tap) using the `TAP_DEPLOY_KEY` secret (a write deploy key of that repo).
