@@ -45,6 +45,7 @@ export const CommitRowSchema = Schema.Struct({
   parents: Schema.Array(Schema.String),
   author: Schema.String,
   authorDate: Schema.Number,
+  commitDate: Schema.Number,
   subject: Schema.String,
   refs: Schema.Array(RefSchema),
   uncommitted: Schema.optionalKey(UncommittedSchema),
@@ -61,6 +62,8 @@ export const RepoSnapshotSchema = Schema.Struct({
   mainBranch: Schema.String,
   localBranches: Schema.Array(Schema.String),
   selection: SelectionDataSchema,
+  // gg picker 와 같이 remote 브랜치도 고를 수 있어야 한다 (`<remote>/<name>`, 정렬됨)
+  remoteBranches: Schema.Array(Schema.String),
   commits: Schema.Array(CommitRowSchema),
   hasMore: Schema.Boolean,
 })

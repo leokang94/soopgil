@@ -12,7 +12,8 @@ import { type GitError, GitService } from "./git.ts"
 
 const REF_FORMAT =
   "%(refname)%00%(objectname)%00%(objecttype)%00%(*objectname)%00%(*objecttype)%00%(symref)"
-const LOG_FORMAT = "--format=tformat:%H%x00%P%x00%s%x00%an%x00%at%x00%D"
+// %ct 는 graph layout 의 topo sort 가 `--date-order` 와 같은 기준(committer date)을 쓰도록 함께 받는다
+const LOG_FORMAT = "--format=tformat:%H%x00%P%x00%s%x00%an%x00%at%x00%ct"
 
 const HEADS = "refs/heads/"
 const REMOTES = "refs/remotes/"
@@ -36,6 +37,7 @@ interface ParsedCommit {
   subject: string
   author: string
   authorDate: number
+  commitDate: number
 }
 
 function parseRefs(text: string): ParsedRef[] {
@@ -61,8 +63,8 @@ function parseLog(text: string): ParsedCommit[] {
   const result: ParsedCommit[] = []
   for (const rec of text.split("\n").filter((l) => l.trim())) {
     const parts = rec.split("\0")
-    if (parts.length < 5) continue
-    const [hash = "", parentsStr = "", subject = "", author = "", atStr = ""] = parts
+    if (parts.length < 6) continue
+    const [hash = "", parentsStr = "", subject = "", author = "", atStr = "", ctStr = ""] = parts
     if (!OID.test(hash)) continue
     result.push({
       hash,
@@ -70,6 +72,7 @@ function parseLog(text: string): ParsedCommit[] {
       subject,
       author,
       authorDate: Number(atStr) || 0,
+      commitDate: Number(ctStr) || 0,
     })
   }
   return result
@@ -113,6 +116,7 @@ class SnapshotService extends Context.Service<
       root: string,
       selection: SelectionData,
       skip: number,
+      limit?: number,
     ) => Effect.Effect<RepoSnapshot, GitError>
   }
 >()("soopgil/Snapshot") {}
@@ -127,7 +131,7 @@ export const SnapshotServiceLive = Layer.effect(
     const getRoot = (path: string) =>
       git.run(path, ["rev-parse", "--show-toplevel"]).pipe(Effect.map((s) => s.trimEnd()))
 
-    const getSnapshot = (root: string, selection: SelectionData, skip: number) =>
+    const getSnapshot = (root: string, selection: SelectionData, skip: number, limit?: number) =>
       Effect.gen(function* () {
         const [branchRaw, headRaw, refsText, statusRaw] = yield* Effect.all(
           [
@@ -145,6 +149,7 @@ export const SnapshotServiceLive = Layer.effect(
         const local = new Map<string, string>()
         const remote = new Map<string, string>()
         const refsByHash = new Map<string, Ref[]>()
+        const remoteBranches: string[] = []
         let originHeadTarget: string | undefined
 
         for (const ref of parseRefs(refsText)) {
@@ -159,8 +164,10 @@ export const SnapshotServiceLive = Layer.effect(
                 : undefined
             } else if (ref.type === "commit") {
               remote.set(ref.name.slice(ORIGIN.length), ref.hash)
+              remoteBranches.push(ref.name.slice(REMOTES.length))
             }
           } else if (ref.name.startsWith(REMOTES) && ref.type === "commit") {
+            remoteBranches.push(ref.name.slice(REMOTES.length))
             addRef(refsByHash, {
               type: "remote",
               name: ref.name.slice(REMOTES.length),
@@ -251,12 +258,14 @@ export const SnapshotServiceLive = Layer.effect(
           refsByHash.set(hash, merged)
         }
 
+        // limit 명시 시(live refresh) 해당 값 사용, 없으면 PAGE_SIZE; 최대 5000으로 클램프
+        const pageSize = limit != null ? Math.min(limit, 5000) : PAGE_SIZE
         const logArgs: string[] = [
           "log",
           LOG_FORMAT,
           "--date-order",
           `--skip=${skip}`,
-          `-n${PAGE_SIZE + 1}`,
+          `-n${pageSize + 1}`,
         ]
         if (firstParent) logArgs.push("--first-parent")
         if (tipRefs[0] === "--all") logArgs.push("--all")
@@ -264,18 +273,21 @@ export const SnapshotServiceLive = Layer.effect(
 
         const logText = yield* git.run(root, logArgs)
         const commits = parseLog(logText)
-        const hasMore = commits.length > PAGE_SIZE
+        const hasMore = commits.length > pageSize
         if (hasMore) commits.pop()
 
         const uncommitted = parseStatusCounts(statusRaw.stdout)
         const rows: CommitRow[] = []
-        if (uncommitted) {
+        // 작업 트리 행은 그래프 맨 위 한 번만 — 다음 페이지(skip > 0)에 다시 넣으면 중복된다
+        if (uncommitted && skip === 0) {
           rows.push({
             hash: UNCOMMITTED,
             shortHash: UNCOMMITTED,
             parents: head ? [head] : [],
             author: "",
             authorDate: 0,
+            // 작업 트리는 항상 그래프 맨 위에 와야 하므로 가장 최신 시각으로 둔다
+            commitDate: Number.MAX_SAFE_INTEGER,
             subject: "Uncommitted changes",
             refs: [],
             uncommitted,
@@ -288,6 +300,7 @@ export const SnapshotServiceLive = Layer.effect(
             parents: c.parents,
             author: c.author,
             authorDate: c.authorDate,
+            commitDate: c.commitDate,
             subject: c.subject,
             refs: refsByHash.get(c.hash) ?? [],
           })
@@ -300,6 +313,7 @@ export const SnapshotServiceLive = Layer.effect(
           originHead: targetName ? `origin/${targetName}` : undefined,
           mainBranch,
           localBranches: [...local.keys()],
+          remoteBranches: remoteBranches.sort(),
           selection,
           commits: rows,
           hasMore,

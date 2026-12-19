@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "bun src/server/dev.ts",
-    "build": "vite build && bun scripts/pack-client.ts && bun build --compile --minify src/cli/index.ts --outfile dist/soopgil",
+    "build": "vite build && bun scripts/pack-client.ts && bun build --compile --minify src/cli/index.ts --outfile dist/soopgil && bun scripts/pack-client.ts --reset",
     "check": "biome check && tsc --noEmit",
     "test": "bun test"
   },

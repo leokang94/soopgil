@@ -1,0 +1,485 @@
+/* Changes view — graph 와 같은 GitHub dark 계열 팔레트 */
+.cv {
+  display: flex;
+  height: 100%;
+  min-width: 0;
+  outline: none;
+  font-size: 13px;
+  color: #c9d1d9;
+  background: #0d1117;
+}
+.cv button {
+  font: inherit;
+  font-size: 12px;
+  color: #c9d1d9;
+  background: #21262d;
+  border: 1px solid #30363d;
+  border-radius: 4px;
+  padding: 1px 8px;
+  cursor: pointer;
+}
+.cv button:where(:hover:not(:disabled)) {
+  background: #30363d;
+}
+.cv button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.cv button.primary {
+  background: #238636;
+  border-color: #2ea043;
+  color: #fff;
+}
+.cv button.danger {
+  color: #f85149;
+}
+.cv textarea,
+.cv select,
+.cv input {
+  font: inherit;
+  color: #c9d1d9;
+  background: #0d1117;
+  border: 1px solid #30363d;
+  border-radius: 4px;
+}
+
+/* ── 파일 목록 ── */
+.cv-side {
+  width: 300px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid #21262d;
+  min-height: 0;
+}
+.cv-files {
+  flex: 1;
+  overflow-y: auto;
+  min-height: 0;
+}
+.cv-group {
+  padding: 6px 10px 2px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #8b949e;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.cv-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.cv-file:hover {
+  background: #161b22;
+}
+.cv-file.active {
+  background: #1f2d3d;
+  box-shadow: inset 2px 0 0 #58a6ff;
+}
+.cv-file .st {
+  width: 12px;
+  font-family: ui-monospace, monospace;
+  font-weight: 700;
+  flex: none;
+}
+.st-A,
+.st-\? {
+  color: #3fb950;
+}
+.st-D {
+  color: #f85149;
+}
+.st-M,
+.st-T {
+  color: #d29922;
+}
+.st-R,
+.st-C {
+  color: #a371f7;
+}
+.st-U {
+  color: #f85149;
+}
+.cv-file .name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  direction: rtl;
+  text-align: left;
+}
+.cv-file .num {
+  font-size: 11px;
+  font-family: ui-monospace, monospace;
+  flex: none;
+}
+.cv-file .acts {
+  display: none;
+  gap: 3px;
+  flex: none;
+}
+.cv-file:hover .acts,
+.cv-file.active .acts {
+  display: flex;
+}
+.cv-file .acts button {
+  padding: 0 5px;
+  font-size: 11px;
+}
+.add-n {
+  color: #3fb950;
+}
+.del-n {
+  color: #f85149;
+}
+.cv-empty {
+  padding: 16px;
+  color: #6e7681;
+}
+
+/* ── commit box ── */
+.cv-commit {
+  padding: 8px 10px;
+  border-bottom: 1px solid #21262d;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cv-commit textarea {
+  resize: vertical;
+  min-height: 44px;
+  padding: 4px 6px;
+}
+
+/* ── review 패널 ── */
+.cv-review {
+  border-top: 1px solid #21262d;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 45%;
+  min-height: 0;
+}
+.cv-review .items {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+}
+.cv-review .item {
+  background: #161b22;
+  border: 1px solid #21262d;
+  border-radius: 4px;
+  padding: 4px 6px;
+  font-size: 12px;
+}
+.cv-review .loc {
+  font-family: ui-monospace, monospace;
+  color: #79c0ff;
+  display: flex;
+  justify-content: space-between;
+}
+.cv-review .item .txt {
+  color: #8b949e;
+  white-space: pre-wrap;
+  overflow: hidden;
+  max-height: 3.6em;
+}
+.cv-review .send {
+  display: flex;
+  gap: 6px;
+}
+.cv-review select {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ── diff ── */
+.cv-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.cv-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border-bottom: 1px solid #21262d;
+  background: #161b22;
+  min-height: 28px;
+  flex: none;
+}
+.cv-head .title {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-head .sub {
+  color: #6e7681;
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.cv-head .grow {
+  flex: 1;
+}
+.cv-path {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 10px;
+  border-bottom: 1px solid #21262d;
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  flex: none;
+}
+.cv-path .grow {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-bottom: 1px solid #21262d;
+  flex: none;
+}
+.cv-search input {
+  width: 220px;
+  padding: 1px 6px;
+}
+.cv-note {
+  padding: 6px 10px;
+  color: #8b949e;
+  font-size: 12px;
+}
+.cv-error {
+  padding: 6px 10px;
+  color: #f85149;
+  background: #2d1414;
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+.dv {
+  flex: 1;
+  overflow: auto;
+  position: relative;
+  min-height: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+.dl {
+  position: absolute;
+  left: 0;
+  min-width: 100%;
+  display: flex;
+  height: 20px;
+  line-height: 20px;
+  white-space: pre;
+}
+.dl .ln {
+  width: 48px;
+  flex: none;
+  text-align: right;
+  padding-right: 6px;
+  color: #484f58;
+  user-select: none;
+  cursor: pointer;
+}
+.dl .mk {
+  width: 16px;
+  flex: none;
+  text-align: center;
+  color: #6e7681;
+  user-select: none;
+}
+.dl .code {
+  padding-right: 16px;
+}
+.dl.add {
+  background: rgba(46, 160, 67, 0.15);
+}
+.dl.del {
+  background: rgba(248, 81, 73, 0.15);
+}
+.dl.add .mk {
+  color: #3fb950;
+}
+.dl.del .mk {
+  color: #f85149;
+}
+.dl.hunk {
+  background: #121d2f;
+  color: #79c0ff;
+  gap: 8px;
+  padding-left: 8px;
+}
+.dl.hunk button {
+  height: 16px;
+  line-height: 14px;
+  margin-top: 2px;
+  font-size: 11px;
+  padding: 0 6px;
+}
+.dl.expand {
+  background: #10161f;
+  color: #58a6ff;
+  cursor: pointer;
+  padding-left: 110px;
+}
+.dl.expand:hover {
+  background: #162232;
+}
+.dl.meta,
+.dl.truncated {
+  color: #8b949e;
+  font-style: italic;
+  padding-left: 110px;
+}
+.dl.sel,
+.dh.sel {
+  box-shadow: inset 3px 0 0 #d29922;
+  background-color: rgba(210, 153, 34, 0.18);
+}
+.chg-add {
+  background: rgba(46, 160, 67, 0.4);
+  border-radius: 2px;
+}
+.chg-del {
+  background: rgba(248, 81, 73, 0.4);
+  border-radius: 2px;
+}
+.m-hit {
+  background: rgba(210, 153, 34, 0.45);
+  color: #fff;
+}
+.m-cur {
+  background: #d29922;
+  color: #0d1117;
+}
+/* split view: 왼쪽·오른쪽 반쪽 */
+.dl.split {
+  padding: 0;
+}
+.dh {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  overflow: hidden;
+}
+.dh + .dh {
+  border-left: 1px solid #21262d;
+}
+.dh.add {
+  background: rgba(46, 160, 67, 0.15);
+}
+.dh.del {
+  background: rgba(248, 81, 73, 0.15);
+}
+.dh.empty {
+  background: repeating-linear-gradient(135deg, #0d1117, #0d1117 4px, #12161d 4px, #12161d 8px);
+}
+
+/* comment 상자 */
+.cv-comment {
+  border-top: 1px solid #30363d;
+  background: #161b22;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: none;
+}
+.cv-comment .loc {
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  color: #79c0ff;
+}
+.cv-comment textarea {
+  min-height: 60px;
+  padding: 4px 6px;
+}
+.cv-comment .row {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+  align-items: center;
+}
+.hint {
+  color: #6e7681;
+  font-size: 11px;
+}
+
+/* image diff */
+.cv-images {
+  display: flex;
+  gap: 16px;
+  padding: 16px;
+  overflow: auto;
+}
+.cv-images figure {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+}
+.cv-images figcaption {
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+.cv-images img {
+  max-width: 100%;
+  background: repeating-conic-gradient(#222 0% 25%, #2c2c2c 0% 50%) 50% / 16px 16px;
+  border: 1px solid #30363d;
+}
+
+/* 확인 대화상자 */
+.cv-modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 300;
+}
+.cv-modal .box {
+  background: #1c2128;
+  border: 1px solid #444c56;
+  border-radius: 8px;
+  padding: 16px;
+  max-width: 480px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.cv-modal .box .row {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.cv button.danger-solid {
+  background: #da3633;
+  border-color: #f85149;
+  color: #fff;
+}
+/* 아이콘처럼 작은 이미지도 차이가 보이게 키워서 픽셀 그대로 그린다 */
+.cv-images img {
+  min-width: 96px;
+  image-rendering: pixelated;
+}

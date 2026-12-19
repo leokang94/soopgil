@@ -1,0 +1,880 @@
+// Changes view — 파일 목록·diff·작업 트리 조작(M4)·review(M5).
+// 키 입력은 이 pane 안에서 끝낸다: graph 의 전역 키(j/k/b/f …)와 겹치지 않게 propagation 을 막는다
+import type { Effect } from "effect"
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import type {
+  ChangeFile,
+  ChangeGroup,
+  ChangesSnapshot,
+  ChangesTarget,
+} from "../../shared/changes.ts"
+import {
+  contextByOldLine,
+  type DiffRow,
+  EXPAND_STEP,
+  type Expand,
+  expandRows,
+  findMatches,
+  hunkPatch,
+  languageOf,
+  parseDiff,
+  type SyntaxToken,
+} from "../../shared/diff.ts"
+import {
+  makeComment,
+  makeFileComment,
+  type ReviewComment,
+  reviewMessage,
+  type Selection,
+  selectedIds,
+  selectRange,
+} from "../../shared/review.ts"
+import type { ReviewTargetEncoded } from "../../shared/schemas.ts"
+import { stepMatch } from "../../shared/search.ts"
+import {
+  type ApiError,
+  applyPatch,
+  blobUrl,
+  commitIndex,
+  discardFiles,
+  fetchChanges,
+  fetchDiff,
+  fetchReviewTargets,
+  runFetch,
+  sendReview,
+  stagePaths,
+  unstagePaths,
+} from "../api.ts"
+import { highlightRows } from "../highlight.ts"
+import { DiffView, type HunkAction } from "./DiffView.tsx"
+import "./changes.css"
+
+const MODE_KEY = "soopgil.diffMode"
+const TARGET_KEY = "soopgil.reviewTarget"
+// 파일 전체를 context 로 받아 숨은 줄을 펼칠 때 쓴다
+const WHOLE_FILE = 999_999
+
+const GROUP_ORDER: readonly ChangeGroup[] = [
+  "conflict",
+  "staged",
+  "unstaged",
+  "untracked",
+  "commit",
+]
+const GROUP_LABEL: Record<ChangeGroup, string> = {
+  conflict: "Conflicts",
+  staged: "Staged",
+  unstaged: "Unstaged",
+  untracked: "Untracked",
+  commit: "Files",
+}
+
+export interface ChangesViewProps {
+  readonly root: string
+  readonly target: ChangesTarget
+  // SSE 로 작업 트리·ref 가 바뀔 때마다 증가 — working 대상을 다시 읽는다
+  readonly refreshTick: number
+  readonly onClose: () => void
+  readonly toast: (message: string) => void
+  // review queue 는 대상(commit)을 옮겨 다녀도 유지되도록 App 이 들고 있다
+  readonly queue: readonly ReviewComment[]
+  readonly setQueue: (queue: readonly ReviewComment[]) => void
+}
+
+interface PatchState {
+  readonly fileId: string
+  readonly patch: string
+  readonly truncated: boolean
+  readonly rows: readonly DiffRow[]
+}
+
+interface Confirm {
+  readonly title: string
+  readonly body: string
+  readonly run: () => Promise<void>
+}
+
+// rename 은 old·new 두 경로를 함께 stage/unstage 해야 index 에서 짝이 맞는다
+const pathsOf = (f: ChangeFile) => (f.oldPath ? [f.oldPath, f.path] : [f.path])
+
+function groupFiles(files: readonly ChangeFile[]) {
+  return GROUP_ORDER.map((group) => ({
+    group,
+    files: files.filter((f) => f.group === group),
+  })).filter((g) => g.files.length > 0)
+}
+
+export function ChangesView(props: ChangesViewProps) {
+  let pane!: HTMLDivElement
+  let diffEl: HTMLDivElement | undefined
+  let searchInput: HTMLInputElement | undefined
+  let commentInput: HTMLTextAreaElement | undefined
+
+  const [snap, setSnap] = createSignal<ChangesSnapshot | null>(null)
+  const [error, setError] = createSignal<string | null>(null)
+  const [busy, setBusy] = createSignal(false)
+  const [selectedId, setSelectedId] = createSignal<string | null>(null)
+  const [patch, setPatch] = createSignal<PatchState | null>(null)
+  const [full, setFull] = createSignal<ReadonlyMap<number, DiffRow> | null>(null)
+  const [expand, setExpand] = createSignal<ReadonlyMap<string, Expand>>(new Map())
+  const [mode, setMode] = createSignal<"unified" | "split">(
+    localStorage.getItem(MODE_KEY) === "split" ? "split" : "unified",
+  )
+  const [tokens, setTokens] = createSignal<ReadonlyMap<string, readonly SyntaxToken[]>>(new Map())
+  const [searchOpen, setSearchOpen] = createSignal(false)
+  const [query, setQuery] = createSignal("")
+  const [matchIdx, setMatchIdx] = createSignal(-1)
+  const [reveal, setReveal] = createSignal<{ rowId: string; n: number } | null>(null)
+  const [sel, setSel] = createSignal<Selection | null>(null)
+  const [comment, setComment] = createSignal<{ file: boolean } | null>(null)
+  const [commentText, setCommentText] = createSignal("")
+  const [targets, setTargets] = createSignal<readonly ReviewTargetEncoded[]>([])
+  const [targetId, setTargetId] = createSignal(localStorage.getItem(TARGET_KEY) ?? "clipboard")
+  const [commitMsg, setCommitMsg] = createSignal("")
+  const [confirm, setConfirm] = createSignal<Confirm | null>(null)
+
+  const isWorking = () => props.target.kind === "working"
+  const files = () => snap()?.files ?? []
+  const current = createMemo(() => files().find((f) => f.id === selectedId()) ?? null)
+  const repoName = () => props.root.split("/").at(-1) ?? props.root
+
+  const groups = createMemo(() => groupFiles(files()))
+  // 화면 순서 — j/k 이동이 그룹을 넘어간다
+  const ordered = createMemo(() => groups().flatMap((g) => g.files))
+
+  const rows = createMemo((): readonly DiffRow[] => {
+    const p = patch()
+    if (!p || p.fileId !== selectedId()) return []
+    return expandRows(p.rows, expand(), full())
+  })
+  const matches = createMemo(() => findMatches(rows(), query()))
+  const selected = createMemo(() => selectedIds(sel(), rows()))
+
+  // ── 데이터 ─────────────────────────────────────────────────────────────────
+
+  async function loadSnapshot() {
+    const result = await runFetch(fetchChanges(props.root, props.target))
+    if (!result.ok) {
+      setError(result.error)
+      return
+    }
+    setError(null)
+    const prev = current()
+    setSnap(result.data)
+    // Solid 2 의 setter 는 flush 전까지 memo 에 반영되지 않으므로 받은 데이터로 바로 순서를 만든다
+    const list = groupFiles(result.data.files).flatMap((g) => g.files)
+    // 같은 파일이 group 을 옮겨도(stage 후 등) 따라간다
+    const keep =
+      list.find((f) => f.id === prev?.id) ?? list.find((f) => f.path === prev?.path) ?? list[0]
+    setSelectedId(keep?.id ?? null)
+  }
+
+  async function loadPatch(file: ChangeFile, reset: boolean) {
+    if (reset) {
+      setFull(null)
+      setExpand(new Map())
+      setSel(null)
+      setTokens(new Map())
+      setMatchIdx(-1)
+    }
+    if (file.binary && file.image) {
+      setPatch({ fileId: file.id, patch: "", truncated: false, rows: [] })
+      return
+    }
+    const result = await runFetch(fetchDiff(props.root, props.target, file, 3))
+    if (selectedId() !== file.id) return
+    if (!result.ok) {
+      setError(result.error)
+      return
+    }
+    setPatch({
+      fileId: file.id,
+      patch: result.data.patch,
+      truncated: result.data.truncated,
+      rows: parseDiff(result.data.patch),
+    })
+    // 이미 펼친 상태로 refresh 되면 전체 diff 도 새로 받아야 숨은 줄이 최신이다
+    if (!reset && full()) await loadFull(file)
+  }
+
+  async function loadFull(file: ChangeFile) {
+    const result = await runFetch(fetchDiff(props.root, props.target, file, WHOLE_FILE))
+    if (selectedId() !== file.id || !result.ok) return
+    setFull(contextByOldLine(parseDiff(result.data.patch, Number.POSITIVE_INFINITY)))
+  }
+
+  // 대상이 바뀌면 처음부터, 같은 working 대상에서 tick 이 오르면 다시 읽기
+  createEffect(
+    () => [props.target, props.refreshTick] as const,
+    ([, tick], prev) => {
+      if (prev && prev[0] === props.target && props.target.kind !== "working") return
+      if (!prev || prev[0] !== props.target) {
+        setSnap(null)
+        setPatch(null)
+      }
+      void tick
+      void loadSnapshot()
+    },
+  )
+
+  let lastFile: string | null = null
+  createEffect(
+    () => [current(), snap()] as const,
+    ([file]) => {
+      if (!file) {
+        setPatch(null)
+        lastFile = null
+        return
+      }
+      const reset = lastFile !== file.id
+      lastFile = file.id
+      void loadPatch(file, reset)
+    },
+  )
+
+  // syntax highlight — 결과가 늦게 와도 그 사이 다른 파일로 넘어갔으면 버린다
+  let highlightSeq = 0
+  createEffect(
+    () => [rows(), current()] as const,
+    ([list, file]) => {
+      const lang = file ? languageOf(file.path) : null
+      const seq = ++highlightSeq
+      if (!lang || list.length === 0) return
+      void highlightRows(list, lang).then((map) => {
+        if (seq === highlightSeq) setTokens(map)
+      })
+    },
+  )
+
+  // ── 조작 ───────────────────────────────────────────────────────────────────
+
+  async function act(label: string, run: () => Effect.Effect<unknown, ApiError>) {
+    setBusy(true)
+    const result = await runFetch(run())
+    setBusy(false)
+    if (!result.ok) {
+      setError(`${label}: ${result.error}`)
+      return false
+    }
+    await loadSnapshot()
+    return true
+  }
+
+  const stage = (f: ChangeFile) => act("Stage", () => stagePaths(props.root, pathsOf(f)))
+  const unstage = (f: ChangeFile) => act("Unstage", () => unstagePaths(props.root, pathsOf(f)))
+  function askDiscard(f: ChangeFile) {
+    setConfirm({
+      title: `Discard ${f.path}?`,
+      body:
+        f.group === "untracked"
+          ? "이 untracked 파일을 삭제합니다. 되돌릴 수 없습니다."
+          : f.group === "staged"
+            ? "index 와 작업 트리의 변경을 모두 HEAD 로 되돌립니다. 이 파일의 unstaged 수정도 함께 사라집니다. 되돌릴 수 없습니다."
+            : "작업 트리의 변경을 버립니다. 되돌릴 수 없습니다.",
+      run: async () => {
+        await act("Discard", () =>
+          discardFiles(props.root, [
+            {
+              path: f.path,
+              ...(f.oldPath ? { oldPath: f.oldPath } : {}),
+              group: f.group,
+              status: f.status,
+            },
+          ]),
+        )
+      },
+    })
+  }
+
+  const hunkActions = (hunk: string): readonly HunkAction[] => {
+    const f = current()
+    const p = patch()
+    if (!f || !p || !isWorking() || !hunk) return []
+    if (f.group === "unstaged") {
+      return [
+        {
+          label: "Stage hunk",
+          run: () =>
+            void act("Stage hunk", () => applyPatch(props.root, hunkPatch(p.patch, hunk), false)),
+        },
+      ]
+    }
+    if (f.group === "staged") {
+      return [
+        {
+          label: "Unstage hunk",
+          run: () =>
+            void act("Unstage hunk", () => applyPatch(props.root, hunkPatch(p.patch, hunk), true)),
+        },
+      ]
+    }
+    return []
+  }
+
+  const stagedCount = () => files().filter((f) => f.group === "staged").length
+
+  async function doCommit() {
+    if (!commitMsg().trim() || stagedCount() === 0) return
+    if (await act("Commit", () => commitIndex(props.root, commitMsg()))) {
+      setCommitMsg("")
+      props.toast("Committed")
+    }
+  }
+
+  // ── 확장·검색·선택 ───────────────────────────────────────────────────────────
+
+  function onExpand(rowId: string) {
+    const f = current()
+    if (!f) return
+    const [, dir, ...rest] = rowId.split(":")
+    const hunk = rest.join(":")
+    const prev = expand().get(hunk) ?? { up: 0, down: 0 }
+    const next = new Map(expand())
+    next.set(
+      hunk,
+      dir === "up"
+        ? { ...prev, up: prev.up + EXPAND_STEP }
+        : { ...prev, down: prev.down + EXPAND_STEP },
+    )
+    setExpand(next)
+    if (!full()) void loadFull(f)
+  }
+
+  function step(dir: 1 | -1) {
+    const list = matches()
+    const idx = stepMatch(list.length, matchIdx(), dir)
+    setMatchIdx(idx)
+    const m = list[idx]
+    if (m) setReveal({ rowId: m.rowId, n: Date.now() })
+  }
+
+  function onLineClick(rowId: string, shift: boolean) {
+    const current = sel()
+    if (shift) setSel(selectRange(current, rows(), rowId))
+    else
+      setSel(
+        current?.anchor === rowId && current.focus === rowId
+          ? null
+          : selectRange(null, rows(), rowId),
+      )
+  }
+
+  function openComment(file: boolean) {
+    if (!file && !sel()) return
+    setComment({ file })
+    queueMicrotask(() => commentInput?.focus())
+  }
+
+  function addComment() {
+    const f = current()
+    const c = comment()
+    if (!f || !c) return
+    const ref = { path: f.path, ...(f.oldPath ? { oldPath: f.oldPath } : {}), group: f.group }
+    try {
+      const s = sel()
+      const made =
+        c.file || !s
+          ? makeFileComment(ref, commentText())
+          : makeComment(ref, rows(), s, commentText())
+      props.setQueue([...props.queue, made])
+      setComment(null)
+      setCommentText("")
+      setSel(null)
+      pane.focus()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }
+
+  async function refreshTargets() {
+    const result = await runFetch(fetchReviewTargets())
+    if (result.ok) setTargets(result.data)
+    else setError(result.error)
+  }
+  void refreshTargets()
+
+  async function send() {
+    if (props.queue.length === 0) return
+    const message = reviewMessage(props.queue, repoName(), snap()?.title ?? "")
+    setBusy(true)
+    const result = await runFetch(sendReview(targetId(), message))
+    setBusy(false)
+    if (!result.ok) {
+      setError(`Send: ${result.error}`)
+      return
+    }
+    props.setQueue([])
+    props.toast(`Review sent → ${targets().find((t) => t.id === targetId())?.label ?? targetId()}`)
+  }
+
+  const targetGroups = createMemo(() => {
+    const map = new Map<string, ReviewTargetEncoded[]>()
+    for (const t of targets()) {
+      const g = t.group ?? "Other"
+      map.set(g, [...(map.get(g) ?? []), t])
+    }
+    return [...map.entries()]
+  })
+
+  // ── 키보드 ─────────────────────────────────────────────────────────────────
+
+  function moveFile(dir: 1 | -1) {
+    const list = ordered()
+    const idx = list.findIndex((f) => f.id === selectedId())
+    const next = list[Math.max(0, Math.min(list.length - 1, idx + dir))]
+    if (next) setSelectedId(next.id)
+  }
+
+  function moveHunk(dir: 1 | -1) {
+    if (!diffEl) return
+    const list = rows()
+    const top = Math.floor(diffEl.scrollTop / 20)
+    const hunks = list.flatMap((r, i) => (r.kind === "hunk" ? [i] : []))
+    // split 에서는 행 index 가 달라지지만 hunk 행은 양쪽 모두 1 행이라 근사로 충분하다
+    const target = dir > 0 ? hunks.find((i) => i > top) : hunks.findLast((i) => i < top)
+    const row = target === undefined ? undefined : list[target]
+    if (row) setReveal({ rowId: row.id, n: Date.now() })
+  }
+
+  function onKeyDown(e: KeyboardEvent) {
+    e.stopPropagation()
+    if (e.isComposing || e.keyCode === 229) return
+    const tag = (e.target as HTMLElement).tagName
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return
+    const mod = e.metaKey || e.ctrlKey
+    if (mod || e.altKey) return
+    switch (e.key) {
+      case "j":
+      case "ArrowDown":
+        moveFile(1)
+        break
+      case "k":
+      case "ArrowUp":
+        moveFile(-1)
+        break
+      case "]":
+        moveHunk(1)
+        break
+      case "[":
+        moveHunk(-1)
+        break
+      case "u": {
+        const next = mode() === "unified" ? "split" : "unified"
+        setMode(next)
+        localStorage.setItem(MODE_KEY, next)
+        break
+      }
+      case "/":
+        setSearchOpen(true)
+        queueMicrotask(() => searchInput?.focus())
+        break
+      case "n":
+        step(1)
+        break
+      case "N":
+        step(-1)
+        break
+      case "c":
+        openComment(false)
+        break
+      case "C":
+        openComment(true)
+        break
+      case "Escape":
+        if (query()) {
+          setQuery("")
+          setSearchOpen(false)
+        } else if (sel()) setSel(null)
+        else props.onClose()
+        break
+      default:
+        return
+    }
+    e.preventDefault()
+  }
+
+  function onSearchKey(e: KeyboardEvent) {
+    e.stopPropagation()
+    if (e.isComposing || e.keyCode === 229) return
+    if (e.key === "Enter") {
+      e.preventDefault()
+      setQuery(e.currentTarget instanceof HTMLInputElement ? e.currentTarget.value : query())
+      setMatchIdx(-1)
+      step(e.shiftKey ? -1 : 1)
+    } else if (e.key === "Escape") {
+      e.preventDefault()
+      setSearchOpen(false)
+      pane.focus()
+    }
+  }
+
+  function onCommentKey(e: KeyboardEvent) {
+    e.stopPropagation()
+    if (e.isComposing || e.keyCode === 229) return
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault()
+      addComment()
+    } else if (e.key === "Escape") {
+      e.preventDefault()
+      setComment(null)
+      pane.focus()
+    }
+  }
+
+  const selectionLabel = () => {
+    const f = current()
+    const s = sel()
+    if (!f) return ""
+    if (comment()?.file || !s) return `${f.path} (whole file)`
+    const picked = rows().filter((r) => selected().has(r.id))
+    const nums = picked.map((r) => r.newLine ?? r.oldLine).filter((n): n is number => n !== null)
+    return `${f.path}:${Math.min(...nums)}-${Math.max(...nums)}`
+  }
+
+  const short = (sha: string | null) => sha?.slice(0, 7) ?? ""
+
+  // ── 화면 ───────────────────────────────────────────────────────────────────
+
+  return (
+    <div
+      class="cv"
+      tabindex={0}
+      ref={(el) => {
+        pane = el
+        // CLI 로 열렸거나 graph 에서 Enter 로 열었을 때 바로 키 입력을 받는다
+        queueMicrotask(() => el.focus())
+      }}
+      onKeyDown={onKeyDown}
+    >
+      <div class="cv-side">
+        <Show when={isWorking()}>
+          <div class="cv-commit">
+            <textarea
+              placeholder={`Commit message (${stagedCount()} staged) — ⌘/Ctrl+Enter`}
+              value={commitMsg()}
+              onInput={(e) => setCommitMsg(e.currentTarget.value)}
+              onKeyDown={(e) => {
+                e.stopPropagation()
+                if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) {
+                  e.preventDefault()
+                  void doCommit()
+                }
+              }}
+            />
+            <button
+              type="button"
+              class="primary"
+              disabled={busy() || stagedCount() === 0 || !commitMsg().trim()}
+              onClick={() => void doCommit()}
+            >
+              Commit {stagedCount()} file{stagedCount() === 1 ? "" : "s"}
+            </button>
+          </div>
+        </Show>
+        <div class="cv-files">
+          <Show when={snap() && files().length === 0}>
+            <div class="cv-empty">No changes</div>
+          </Show>
+          <For each={groups()}>
+            {(g) => (
+              <>
+                <div class="cv-group">
+                  {GROUP_LABEL[g.group]} <span>{g.files.length}</span>
+                </div>
+                <For each={g.files}>
+                  {(f) => (
+                    <div
+                      class={["cv-file", { active: f.id === selectedId() }]}
+                      onClick={() => setSelectedId(f.id)}
+                      title={f.oldPath ? `${f.oldPath} → ${f.path}` : f.path}
+                    >
+                      <span class={`st st-${f.status}`}>{f.status}</span>
+                      <span class="name">{f.path}</span>
+                      <span class="num">
+                        <Show when={!f.binary} fallback={<span>bin</span>}>
+                          <span class="add-n">+{f.added}</span>{" "}
+                          <span class="del-n">−{f.deleted}</span>
+                        </Show>
+                      </span>
+                      <Show when={isWorking()}>
+                        <span class="acts" onClick={(e) => e.stopPropagation()}>
+                          <Show
+                            when={
+                              f.group === "unstaged" ||
+                              f.group === "untracked" ||
+                              f.group === "conflict"
+                            }
+                          >
+                            <button type="button" disabled={busy()} onClick={() => void stage(f)}>
+                              Stage
+                            </button>
+                          </Show>
+                          <Show when={f.group === "staged"}>
+                            <button type="button" disabled={busy()} onClick={() => void unstage(f)}>
+                              Unstage
+                            </button>
+                          </Show>
+                          <Show when={f.group !== "conflict"}>
+                            <button
+                              type="button"
+                              class="danger"
+                              disabled={busy()}
+                              onClick={() => askDiscard(f)}
+                            >
+                              Discard
+                            </button>
+                          </Show>
+                        </span>
+                      </Show>
+                    </div>
+                  )}
+                </For>
+              </>
+            )}
+          </For>
+        </div>
+        <div class="cv-review">
+          <div class="cv-group" style={{ padding: "0" }}>
+            Review <span>{props.queue.length}</span>
+          </div>
+          <div class="items">
+            <For each={props.queue}>
+              {(c, i) => (
+                <div class="item">
+                  <div class="loc">
+                    <span>
+                      {c.side === "file"
+                        ? `${c.path} (file)`
+                        : `${c.path}:${c.fromLine}-${c.toLine}`}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="remove"
+                      onClick={() => props.setQueue(props.queue.filter((_, j) => j !== i()))}
+                    >
+                      ×
+                    </button>
+                  </div>
+                  <div class="txt">{c.text}</div>
+                </div>
+              )}
+            </For>
+          </div>
+          <div class="send">
+            <select
+              value={targetId()}
+              onFocus={() => void refreshTargets()}
+              onChange={(e) => {
+                setTargetId(e.currentTarget.value)
+                localStorage.setItem(TARGET_KEY, e.currentTarget.value)
+              }}
+              aria-label="Review target"
+            >
+              <For each={targetGroups()}>
+                {([group, list]) => (
+                  <optgroup label={group}>
+                    <For each={list}>
+                      {(t) => (
+                        <option value={t.id} selected={t.id === targetId()} title={t.detail}>
+                          {t.label}
+                        </option>
+                      )}
+                    </For>
+                  </optgroup>
+                )}
+              </For>
+            </select>
+            <button
+              type="button"
+              class="primary"
+              disabled={busy() || props.queue.length === 0}
+              onClick={() => void send()}
+            >
+              Send
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="cv-main">
+        <div class="cv-head">
+          <span class="title">{snap()?.title ?? "…"}</span>
+          <Show when={snap()?.base}>
+            <span class="sub">
+              {short(snap()?.base ?? null)}..{short(snap()?.head ?? null)}
+            </span>
+          </Show>
+          <span class="grow" />
+          <button
+            type="button"
+            onClick={() => {
+              const next = mode() === "unified" ? "split" : "unified"
+              setMode(next)
+              localStorage.setItem(MODE_KEY, next)
+            }}
+            title="u"
+          >
+            {mode() === "unified" ? "Split" : "Unified"}
+          </button>
+          <button type="button" onClick={props.onClose} title="Esc">
+            ✕
+          </button>
+        </div>
+        <Show when={error()}>
+          {(e) => (
+            <div class="cv-error" onClick={() => setError(null)}>
+              {e()}
+            </div>
+          )}
+        </Show>
+        <Show when={current()}>
+          {(f) => (
+            <div class="cv-path">
+              <span class="grow">{f().oldPath ? `${f().oldPath} → ${f().path}` : f().path}</span>
+              <span class="hint">
+                c: comment lines · C: file · /: search · u: split · ]/[: hunk
+              </span>
+              <button type="button" onClick={() => openComment(true)}>
+                Comment file
+              </button>
+            </div>
+          )}
+        </Show>
+        <Show when={searchOpen() || query()}>
+          <div class="cv-search">
+            <span>/</span>
+            <input
+              ref={(el) => {
+                searchInput = el
+              }}
+              value={query()}
+              onInput={(e) => {
+                setQuery(e.currentTarget.value)
+                setMatchIdx(-1)
+              }}
+              onKeyDown={onSearchKey}
+              aria-label="Search diff"
+            />
+            <span class="hint">
+              {matches().length === 0
+                ? query()
+                  ? "no matches"
+                  : ""
+                : `${matchIdx() + 1}/${matches().length}`}
+            </span>
+          </div>
+        </Show>
+        <Show when={patch()?.truncated}>
+          <div class="cv-note">Diff truncated — showing the first part.</div>
+        </Show>
+        <Show
+          when={current()?.image}
+          fallback={
+            <Show
+              when={current()?.binary}
+              fallback={
+                <DiffView
+                  rows={rows()}
+                  mode={mode()}
+                  tokens={tokens()}
+                  selected={selected()}
+                  matches={matches()}
+                  currentMatch={matchIdx()}
+                  hunkActions={hunkActions}
+                  onLineClick={onLineClick}
+                  onExpand={onExpand}
+                  reveal={reveal()}
+                  ref={(el) => {
+                    diffEl = el
+                  }}
+                />
+              }
+            >
+              <div class="cv-note">Binary file</div>
+            </Show>
+          }
+        >
+          <Show when={current()} keyed>
+            {(f) => (
+              <div class="cv-images">
+                <Show when={f.status !== "A" && f.status !== "?"}>
+                  <figure>
+                    <figcaption class="del-n">Before</figcaption>
+                    <img
+                      alt={`before ${f.path}`}
+                      src={blobUrl(props.root, props.target, f, "old")}
+                    />
+                  </figure>
+                </Show>
+                <Show when={f.status !== "D"}>
+                  <figure>
+                    <figcaption class="add-n">After</figcaption>
+                    <img
+                      alt={`after ${f.path}`}
+                      src={blobUrl(props.root, props.target, f, "new")}
+                    />
+                  </figure>
+                </Show>
+              </div>
+            )}
+          </Show>
+        </Show>
+        <Show when={comment()}>
+          <div class="cv-comment">
+            <span class="loc">{selectionLabel()}</span>
+            <textarea
+              ref={(el) => {
+                commentInput = el
+              }}
+              value={commentText()}
+              onInput={(e) => setCommentText(e.currentTarget.value)}
+              onKeyDown={onCommentKey}
+              placeholder="Review comment — ⌘/Ctrl+Enter to add, Esc to cancel"
+            />
+            <div class="row">
+              <button type="button" onClick={() => setComment(null)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                class="primary"
+                disabled={!commentText().trim()}
+                onClick={addComment}
+              >
+                Add to review
+              </button>
+            </div>
+          </div>
+        </Show>
+      </div>
+
+      <Show when={confirm()}>
+        {(c) => (
+          <div class="cv-modal" role="dialog" aria-modal="true">
+            <div class="box">
+              <strong>{c().title}</strong>
+              <span>{c().body}</span>
+              <div class="row">
+                <button type="button" onClick={() => setConfirm(null)}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  class="danger-solid"
+                  ref={(el) => queueMicrotask(() => el.focus())}
+                  onClick={() => {
+                    const run = c().run
+                    setConfirm(null)
+                    void run()
+                  }}
+                >
+                  Discard
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </Show>
+    </div>
+  )
+}

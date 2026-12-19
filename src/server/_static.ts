@@ -1,10 +1,4 @@
-// 자동 생성 — scripts/pack-client.ts 가 vite build 후 생성함. 수동 편집 금지.
-// `with { type: "file" }` 임포트로 bun build --compile 시 에셋이 바이너리에 내장된다.
+// 자동 생성 — scripts/pack-client.ts 가 build 중에만 채우고 끝나면 이 placeholder 로 되돌린다.
+// 비어 있으면 서버는 dist/client/ 를 디스크에서 읽는다.
 
-import _f0 from "../../dist/client/index.html" with { type: "file" }
-import _f1 from "../../dist/client/assets/index-DkZ_0yxn.js" with { type: "file" }
-
-export const staticFiles = new Map<string, string>([
-  ["index.html", _f0],
-  ["assets/index-DkZ_0yxn.js", _f1],
-])
+export const staticFiles = new Map<string, string>()
