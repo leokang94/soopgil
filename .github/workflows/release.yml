@@ -68,6 +68,7 @@ jobs:
         run: |
           eval "$(ssh-agent -s)"
           ssh-add - <<< "$TAP_DEPLOY_KEY"
+          ssh-keyscan github.com >> ~/.ssh/known_hosts
           git clone git@github.com:leokang94/homebrew-tap.git tap
           mkdir -p tap/Formula
           bun scripts/formula.ts "$VERSION" out/checksums.txt > tap/Formula/soopgil.rb

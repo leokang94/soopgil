@@ -1,4 +1,5 @@
 import { Layer, ManagedRuntime } from "effect"
+import { VERSION } from "../shared/version.ts"
 // 빌드 시 pack-client.ts 가 채우는 에셋 맵 — bun build --compile 이 이 파일을 추적해서
 // `with { type: "file" }` 임포트를 바이너리에 내장한다.
 // 비어 있으면 디스크 기반 서빙으로 폴백한다.
