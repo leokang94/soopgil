@@ -7,6 +7,7 @@
 import { chmod, copyFile, mkdir, mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+import { $ } from "bun"
 import { bottleName, TARGETS } from "./formula.ts"
 
 const [version, buildDir, outDir, formulaPath] = process.argv.slice(2)
