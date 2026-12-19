@@ -5,13 +5,21 @@ import { Layer, ManagedRuntime } from "effect"
 import { staticFiles as bundledFiles } from "./_static.ts"
 import { isAuthenticated, tryTokenExchange, unauthorized } from "./auth.ts"
 import {
+  applyRoute,
+  blobRoute,
+  changesRoute,
+  commitRoute,
+  diffRoute,
+  discardRoute,
   getSelectionRoute,
   putSelectionRoute,
   reviewSendRoute,
   reviewTargetsRoute,
   snapshotRoute,
+  stageRoute,
   watchRoute,
 } from "./routes.ts"
+import { ChangesServiceLive } from "./services/changes.ts"
 import { ConfigServiceLive } from "./services/config.ts"
 import { GitServiceLive } from "./services/git.ts"
 import { PluginsServiceLive } from "./services/plugins.ts"
@@ -29,6 +37,7 @@ export interface ServerOptions {
 const AppLayer = Layer.mergeAll(
   GitServiceLive,
   SnapshotServiceLive.pipe(Layer.provide(GitServiceLive)),
+  ChangesServiceLive.pipe(Layer.provide(GitServiceLive)),
   SelectionServiceLive,
   WatchServiceLive,
   ConfigServiceLive,
@@ -117,6 +126,22 @@ export async function startServer(
           return runtime.runPromise(reviewTargetsRoute)
         if (url.pathname === "/api/review/send" && req.method === "POST")
           return runtime.runPromise(reviewSendRoute(req))
+        if (url.pathname === "/api/changes" && req.method === "GET")
+          return runtime.runPromise(changesRoute(url))
+        if (url.pathname === "/api/diff" && req.method === "GET")
+          return runtime.runPromise(diffRoute(url))
+        if (url.pathname === "/api/blob" && req.method === "GET")
+          return runtime.runPromise(blobRoute(url))
+        if (url.pathname === "/api/stage" && req.method === "POST")
+          return runtime.runPromise(stageRoute(req, "stage"))
+        if (url.pathname === "/api/unstage" && req.method === "POST")
+          return runtime.runPromise(stageRoute(req, "unstage"))
+        if (url.pathname === "/api/apply" && req.method === "POST")
+          return runtime.runPromise(applyRoute(req))
+        if (url.pathname === "/api/discard" && req.method === "POST")
+          return runtime.runPromise(discardRoute(req))
+        if (url.pathname === "/api/commit" && req.method === "POST")
+          return runtime.runPromise(commitRoute(req))
         if (url.pathname === "/api/watch" && req.method === "GET")
           return runtime.runPromise(watchRoute(url))
         return new Response("Not found", { status: 404 })

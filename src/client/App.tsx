@@ -1,14 +1,17 @@
-// 메인 앱 컴포넌트 — 그래프 뷰, 검색, 브랜치 picker, 키보드 내비게이션
+// 메인 앱 컴포넌트 — 그래프 뷰, 검색, 브랜치 picker, 키보드 내비게이션, Changes pane
 import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js"
+import { type ChangesTarget, parseRange } from "../shared/changes.ts"
 import type { GraphCommit } from "../shared/graph.ts"
 import { buildGraph } from "../shared/graph.ts"
 import type { PickerState } from "../shared/picker.ts"
 import { buildPickerItems, createPickerState, focusToggle, openPicker } from "../shared/picker.ts"
+import type { ReviewComment } from "../shared/review.ts"
 import { type CommitRow, type RepoSnapshot, UNCOMMITTED } from "../shared/schemas.ts"
 import type { SearchScope } from "../shared/search.ts"
 import { copyValue, matchesCommit, nextScope, scopeLabel, stepMatch } from "../shared/search.ts"
 import { viewLabel } from "../shared/selection.ts"
 import { fetchSnapshot, putSelection, runFetch } from "./api.ts"
+import { ChangesView } from "./changes/ChangesView.tsx"
 import { GraphList } from "./GraphList.tsx"
 import { Picker } from "./Picker.tsx"
 
@@ -18,29 +21,28 @@ function getRoot(): string {
   return new URLSearchParams(window.location.search).get("root") ?? ""
 }
 
-// M3에서 사용할 뷰 파라미터 (지금은 파싱만)
-type AppView =
-  | { type: "graph" }
-  | { type: "show"; rev: string }
-  | { type: "diff"; range: string }
-  | { type: "status" }
-
-function parseView(): AppView {
+// CLI 의 `show <rev>`·`diff <a>..<b>`·`status` 가 URL 로 넘긴 고정 대상 — 없으면 graph 에서 고른다
+function viewTarget(): ChangesTarget | null {
   const p = new URLSearchParams(window.location.search)
   const view = p.get("view")
-  if (view === "show") return { type: "show", rev: p.get("rev") ?? "" }
-  if (view === "diff") return { type: "diff", range: p.get("range") ?? "" }
-  if (view === "status") return { type: "status" }
-  return { type: "graph" }
+  const rev = p.get("rev")
+  if (view === "show" && rev) return { kind: "commit", rev }
+  if (view === "diff") return parseRange(p.get("range") ?? "")
+  if (view === "status") return { kind: "working" }
+  return null
 }
 
 // ── App ───────────────────────────────────────────────────────────────────────
 
 export function App() {
   const root = getRoot()
-  // M3에서 사용: 뷰 타입에 따라 diff/status 패널 렌더링
-  const appView: AppView = parseView()
-  void appView
+  const fixedTarget = viewTarget()
+  // CLI 대상으로 열리면 Changes 가 전체 폭을 쓰고 graph 는 버튼으로 연다
+  const [showGraph, setShowGraph] = createSignal(fixedTarget === null)
+  const [paneOpen, setPaneOpen] = createSignal(fixedTarget !== null)
+  // SSE 이벤트마다 올라가는 값 — Changes pane 이 working 대상을 다시 읽는 신호
+  const [refreshTick, setRefreshTick] = createSignal(0)
+  const [reviewQueue, setReviewQueue] = createSignal<readonly ReviewComment[]>([])
 
   const [snapshot, setSnapshot] = createSignal<RepoSnapshot | null>(null)
   const [loading, setLoading] = createSignal(false)
@@ -85,6 +87,14 @@ export function App() {
     const idx = cursorIdx()
     if (!g || idx < 0 || idx >= g.rows.length) return null
     return g.rows[idx]?.hash ?? null
+  })
+
+  // pane 이 보여 줄 대상 — CLI 고정 대상이 우선, 아니면 graph 에서 고른 행(작업 트리 행은 working)
+  const changesTarget = createMemo((): ChangesTarget | null => {
+    if (fixedTarget) return fixedTarget
+    const hash = selectedHash()
+    if (!hash) return null
+    return hash === UNCOMMITTED ? { kind: "working" } : { kind: "commit", rev: hash }
   })
 
   // 검색 매치: 그래프 행 인덱스 목록
@@ -179,6 +189,7 @@ export function App() {
             debounce = window.setTimeout(async () => {
               const count = snapshot()?.commits.filter((c) => c.hash !== UNCOMMITTED).length ?? 0
               await loadSnapshot({ limit: count || undefined })
+              setRefreshTick((n) => n + 1)
             }, 200)
           }
         } catch {}
@@ -383,6 +394,9 @@ export function App() {
             if (searchQuery()) {
               e.preventDefault()
               clearSearch()
+            } else if (paneOpen() && !fixedTarget) {
+              e.preventDefault()
+              setPaneOpen(false)
             }
             break
           case "b":
@@ -412,10 +426,9 @@ export function App() {
             if (g) setCursorIdx(g.rows.length - 1)
             break
           case "Enter":
-            // M3: 선택된 커밋 변경사항 패널 열기 (지금은 선택만)
-            if (g && cursorIdx() >= 0) {
-              const hash = g.rows[cursorIdx()]?.hash
-              if (hash) showToast(`선택됨: ${hash.slice(0, 7)}`)
+            if (cursorIdx() >= 0) {
+              e.preventDefault()
+              setPaneOpen(true)
             }
             break
         }
@@ -467,6 +480,23 @@ export function App() {
         <div style={{ flex: "1" }} />
         <Show when={loading()}>
           <span style={{ color: "#6e7681", "font-size": "12px" }}>Loading…</span>
+        </Show>
+        <Show when={fixedTarget}>
+          <button
+            type="button"
+            style={{
+              padding: "2px 10px",
+              background: "transparent",
+              border: "1px solid #30363d",
+              "border-radius": "4px",
+              color: "#8b949e",
+              "font-size": "12px",
+              cursor: "pointer",
+            }}
+            onClick={() => setShowGraph(!showGraph())}
+          >
+            {showGraph() ? "Hide graph" : "Graph"}
+          </button>
         </Show>
         <button
           type="button"
@@ -570,57 +600,62 @@ export function App() {
         </div>
       </Show>
 
-      {/* 본문: 그래프 | 사이드 패널 */}
+      {/* 본문: 그래프 | Changes */}
       <div style={{ display: "flex", flex: "1", overflow: "hidden" }}>
-        {/* 그래프 패널 */}
-        <div
-          style={{
-            flex: "1",
-            overflow: "hidden",
-            "border-right": selectedHash() ? "1px solid #21262d" : "none",
-          }}
-        >
-          <Show when={!root}>
-            <div style={{ padding: "2rem", color: "#6e7681" }}>
-              URL에 <code>?root=/path/to/repo</code>를 추가하세요.
-            </div>
-          </Show>
-          <Show when={loading() && !graph()}>
-            <div style={{ padding: "2rem", color: "#6e7681", "font-size": "13px" }}>Loading…</div>
-          </Show>
-          <Show when={graph()}>
-            {(g) => (
-              <GraphList
-                graph={g()}
-                commitMap={commitMap()}
-                cursorIdx={cursorIdx()}
-                searchMatchSet={searchMatchSet()}
-                currentMatchHash={currentMatchHash()}
-                onSelect={(_hash, idx) => setCursorIdx(idx)}
-                hasMore={snapshot()?.hasMore ?? false}
-                loadingMore={loadingMore()}
-                onScrollNearBottom={() => void loadMore()}
-              />
-            )}
-          </Show>
-        </div>
+        <Show when={showGraph()}>
+          <div
+            style={{
+              flex: paneOpen() ? "0 0 38%" : "1",
+              "min-width": "0",
+              overflow: "hidden",
+              "border-right": paneOpen() ? "1px solid #21262d" : "none",
+            }}
+          >
+            <Show when={!root}>
+              <div style={{ padding: "2rem", color: "#6e7681" }}>
+                URL에 <code>?root=/path/to/repo</code>를 추가하세요.
+              </div>
+            </Show>
+            <Show when={loading() && !graph()}>
+              <div style={{ padding: "2rem", color: "#6e7681", "font-size": "13px" }}>Loading…</div>
+            </Show>
+            <Show when={graph()}>
+              {(g) => (
+                <GraphList
+                  graph={g()}
+                  commitMap={commitMap()}
+                  cursorIdx={cursorIdx()}
+                  searchMatchSet={searchMatchSet()}
+                  currentMatchHash={currentMatchHash()}
+                  onSelect={(_hash, idx) => {
+                    setCursorIdx(idx)
+                    setPaneOpen(true)
+                  }}
+                  hasMore={snapshot()?.hasMore ?? false}
+                  loadingMore={loadingMore()}
+                  onScrollNearBottom={() => void loadMore()}
+                />
+              )}
+            </Show>
+          </div>
+        </Show>
 
-        {/* 사이드 패널 — M3에서 변경 뷰가 들어갈 슬롯 */}
-        <Show when={selectedHash()}>
-          {(hash) => (
-            <div
-              style={{
-                width: "35%",
-                "flex-shrink": "0",
-                overflow: "hidden",
-                color: "#6e7681",
-                "font-size": "12px",
-                display: "flex",
-                "align-items": "center",
-                "justify-content": "center",
-              }}
-            >
-              <span style={{ "font-family": "monospace" }}>{hash().slice(0, 7)}</span>
+        <Show when={paneOpen() && changesTarget()}>
+          {(target) => (
+            <div style={{ flex: "1", "min-width": "0", overflow: "hidden" }}>
+              <ChangesView
+                root={root}
+                target={target()}
+                refreshTick={refreshTick()}
+                onClose={() => {
+                  // CLI 대상이면 닫는 대신 graph 를 보여 준다 — 빈 화면이 남지 않게
+                  if (fixedTarget) setShowGraph(true)
+                  else setPaneOpen(false)
+                }}
+                toast={showToast}
+                queue={reviewQueue()}
+                setQueue={setReviewQueue}
+              />
             </div>
           )}
         </Show>

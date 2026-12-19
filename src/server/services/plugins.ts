@@ -2,9 +2,14 @@ import { mkdir, writeFile } from "node:fs/promises"
 import { platform, tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { Context, Effect, Layer } from "effect"
+import herdrPlugin from "../../../plugins/herdr/index.ts"
 import type { Plugin, ReviewTarget, ReviewTargetProvider } from "../../plugins/index.ts"
 import { ReviewSendError } from "../../plugins/index.ts"
 import { ConfigService } from "./config.ts"
+
+// first-party 플러그인은 정적으로 import 해야 `bun build --compile` binary 에 함께 묶인다.
+// 묶여 있어도 config 의 "plugins" 에 이름이 있을 때만 켜진다
+const FIRST_PARTY: Record<string, Plugin> = { herdr: herdrPlugin }
 
 // ── 내장 타겟: 클립보드 ────────────────────────────────────────────────────
 
@@ -99,17 +104,20 @@ export function makePluginsLayer(
       ]
 
       for (const name of cfg.plugins) {
-        // 플러그인 경로는 런타임에 결정되므로 dynamic import가 필요하다.
-        // try/catch는 Effect.gen 안에서 yield* 실패를 잡지 못하므로 Effect.exit으로 처리한다.
-        const path = name.includes("/")
-          ? resolve(name)
-          : new URL(`../../../plugins/${name}/index.ts`, import.meta.url).pathname
-        const loadExit = yield* Effect.exit(
-          Effect.promise(() => import(path) as Promise<{ default?: Plugin }>),
-        )
+        // 경로는 런타임에야 정해지므로 dynamic import, 이름은 binary 에 함께 묶인 first-party 를 쓴다
+        const loadExit = name.includes("/")
+          ? yield* Effect.exit(
+              Effect.tryPromise(() => import(resolve(name)) as Promise<{ default?: Plugin }>).pipe(
+                Effect.map((m) => m.default),
+              ),
+            )
+          : yield* Effect.exit(
+              FIRST_PARTY[name]
+                ? Effect.succeed(FIRST_PARTY[name])
+                : Effect.fail(new Error("알 수 없는 first-party 플러그인")),
+            )
         if (loadExit._tag === "Success") {
-          if (loadExit.value.default?.reviewTargets)
-            providers.push(loadExit.value.default.reviewTargets)
+          if (loadExit.value?.reviewTargets) providers.push(loadExit.value.reviewTargets)
         } else {
           console.error(`플러그인 로드 실패 (${name}):`, loadExit.cause)
         }

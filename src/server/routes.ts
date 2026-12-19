@@ -1,6 +1,17 @@
 import { Effect, Schema } from "effect"
+import {
+  ApplyRequestSchema,
+  type ChangeGroup,
+  ChangeGroupSchema,
+  type ChangesTarget,
+  CommitRequestSchema,
+  DiscardRequestSchema,
+  PathsRequestSchema,
+  parseTargetParams,
+} from "../shared/changes.ts"
 import type { ReviewRequest, SelectionData } from "../shared/schemas.ts"
 import { ReviewRequestSchema, SelectionDataSchema } from "../shared/schemas.ts"
+import { type ChangesError, ChangesService, type FileRef } from "./services/changes.ts"
 import { PluginsService } from "./services/plugins.ts"
 import { SelectionService } from "./services/selection.ts"
 import { SnapshotService } from "./services/snapshot.ts"
@@ -118,4 +129,158 @@ export const watchRoute = (url: URL): Effect.Effect<Response, never, WatchServic
         "X-Accel-Buffering": "no",
       },
     })
+  })
+
+// ── Changes (M3·M4) ──────────────────────────────────────────────────────────
+
+const decodePaths = Schema.decodeUnknownSync(PathsRequestSchema)
+const decodeApply = Schema.decodeUnknownSync(ApplyRequestSchema)
+const decodeDiscard = Schema.decodeUnknownSync(DiscardRequestSchema)
+const decodeCommit = Schema.decodeUnknownSync(CommitRequestSchema)
+const decodeGroup = Schema.decodeUnknownSync(ChangeGroupSchema)
+
+// ChangesError 는 자기 HTTP 상태를 갖는다 — 입력 오류는 400, git 실패는 409
+function changesResponse<A, R>(
+  eff: Effect.Effect<A, ChangesError, R>,
+  toResponse: (a: A) => Response,
+): Effect.Effect<Response, never, R> {
+  return eff.pipe(
+    Effect.map(toResponse),
+    Effect.catchTag("ChangesError", (e) =>
+      Effect.succeed(new Response(e.message, { status: e.status })),
+    ),
+  )
+}
+
+interface FileQuery {
+  root: string
+  target: ChangesTarget
+  file: FileRef
+}
+
+// /api/diff·/api/blob 공통 query — 빠진 값은 null 로 알려 400 을 돌려준다
+function fileQuery(url: URL): FileQuery | null {
+  const p = url.searchParams
+  const root = p.get("root")
+  const target = parseTargetParams(p)
+  const path = p.get("path")
+  const group = p.get("group")
+  if (!root || !target || !path || !group) return null
+  let decoded: ChangeGroup
+  try {
+    decoded = decodeGroup(group)
+  } catch {
+    return null
+  }
+  const oldPath = p.get("oldPath")
+  return { root, target, file: { group: decoded, path, ...(oldPath ? { oldPath } : {}) } }
+}
+
+const MIME: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  svg: "image/svg+xml",
+  ico: "image/x-icon",
+  bmp: "image/bmp",
+  avif: "image/avif",
+}
+
+// GET /api/changes?root=&<targetParams>
+export const changesRoute = (url: URL): Effect.Effect<Response, never, ChangesService> =>
+  Effect.gen(function* () {
+    const root = url.searchParams.get("root")
+    const target = parseTargetParams(url.searchParams)
+    if (!root || !target) return new Response("root·대상 파라미터 필요", { status: 400 })
+    const svc = yield* ChangesService
+    return yield* changesResponse(svc.snapshot(root, target), (s) => Response.json(s))
+  })
+
+// GET /api/diff?root=&<targetParams>&group=&path=&oldPath=&context=
+export const diffRoute = (url: URL): Effect.Effect<Response, never, ChangesService> =>
+  Effect.gen(function* () {
+    const q = fileQuery(url)
+    if (!q) return new Response("root·대상·group·path 파라미터 필요", { status: 400 })
+    const context = Number(url.searchParams.get("context") ?? "3")
+    if (!Number.isInteger(context) || context < 0) {
+      return new Response("context 는 0 이상의 정수", { status: 400 })
+    }
+    const svc = yield* ChangesService
+    return yield* changesResponse(svc.diff(q.root, q.target, q.file, context), (d) =>
+      Response.json(d),
+    )
+  })
+
+// GET /api/blob?...&side=old|new
+export const blobRoute = (url: URL): Effect.Effect<Response, never, ChangesService> =>
+  Effect.gen(function* () {
+    const q = fileQuery(url)
+    const side = url.searchParams.get("side")
+    if (!q || (side !== "old" && side !== "new")) {
+      return new Response("root·대상·group·path·side 파라미터 필요", { status: 400 })
+    }
+    const svc = yield* ChangesService
+    const ext = q.file.path.slice(q.file.path.lastIndexOf(".") + 1).toLowerCase()
+    return yield* changesResponse(svc.blob(q.root, q.target, q.file, side), (bytes) =>
+      bytes
+        ? new Response(bytes, {
+            headers: { "Content-Type": MIME[ext] ?? "application/octet-stream" },
+          })
+        : new Response("Not found", { status: 404 }),
+    )
+  })
+
+// POST 본문을 schema 로 읽는다 — 형식이 틀리면 400
+function readBody<A>(req: Request, decode: (u: unknown) => A): Effect.Effect<A | null> {
+  return Effect.promise(() => req.json().catch(() => null)).pipe(
+    Effect.map((json) => {
+      try {
+        return decode(json)
+      } catch {
+        return null
+      }
+    }),
+  )
+}
+
+const invalid = () => new Response("유효하지 않은 요청 본문", { status: 400 })
+const ok = () => Response.json({ ok: true })
+
+export const stageRoute = (
+  req: Request,
+  mode: "stage" | "unstage",
+): Effect.Effect<Response, never, ChangesService> =>
+  Effect.gen(function* () {
+    const body = yield* readBody(req, decodePaths)
+    if (!body) return invalid()
+    const svc = yield* ChangesService
+    return yield* changesResponse(svc[mode](body.root, body.paths), ok)
+  })
+
+export const applyRoute = (req: Request): Effect.Effect<Response, never, ChangesService> =>
+  Effect.gen(function* () {
+    const body = yield* readBody(req, decodeApply)
+    if (!body) return invalid()
+    const svc = yield* ChangesService
+    return yield* changesResponse(svc.apply(body.root, body.patch, body.reverse), ok)
+  })
+
+export const discardRoute = (req: Request): Effect.Effect<Response, never, ChangesService> =>
+  Effect.gen(function* () {
+    const body = yield* readBody(req, decodeDiscard)
+    if (!body) return invalid()
+    const svc = yield* ChangesService
+    return yield* changesResponse(svc.discard(body.root, body.files), ok)
+  })
+
+export const commitRoute = (req: Request): Effect.Effect<Response, never, ChangesService> =>
+  Effect.gen(function* () {
+    const body = yield* readBody(req, decodeCommit)
+    if (!body) return invalid()
+    const svc = yield* ChangesService
+    return yield* changesResponse(svc.commit(body.root, body.message), (sha) =>
+      Response.json({ sha }),
+    )
   })
