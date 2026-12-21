@@ -9,6 +9,7 @@ import {
   applyRoute,
   blobRoute,
   changesRoute,
+  clientConfigRoute,
   commitRoute,
   diffRoute,
   discardRoute,
@@ -145,6 +146,8 @@ export async function startServer(
           return runtime.runPromise(commitRoute(req))
         if (url.pathname === "/api/watch" && req.method === "GET")
           return runtime.runPromise(watchRoute(url))
+        if (url.pathname === "/api/client-config" && req.method === "GET")
+          return runtime.runPromise(clientConfigRoute)
         return new Response("Not found", { status: 404 })
       }
 

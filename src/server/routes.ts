@@ -10,8 +10,9 @@ import {
   parseTargetParams,
 } from "../shared/changes.ts"
 import type { ReviewRequest, SelectionData } from "../shared/schemas.ts"
-import { ReviewRequestSchema, SelectionDataSchema } from "../shared/schemas.ts"
+import { ClientConfigSchema, ReviewRequestSchema, SelectionDataSchema } from "../shared/schemas.ts"
 import { type ChangesError, ChangesService, type FileRef } from "./services/changes.ts"
+import { ConfigService } from "./services/config.ts"
 import { PluginsService } from "./services/plugins.ts"
 import { SelectionService } from "./services/selection.ts"
 import { SnapshotService } from "./services/snapshot.ts"
@@ -284,3 +285,13 @@ export const commitRoute = (req: Request): Effect.Effect<Response, never, Change
       Response.json({ sha }),
     )
   })
+
+// GET /api/client-config — 클라이언트가 시작 시 한 번 읽는 설정
+export const clientConfigRoute: Effect.Effect<Response, never, ConfigService> = Effect.gen(
+  function* () {
+    const cfg = yield* ConfigService
+    const config = yield* cfg.get()
+    const encodeClientConfig = Schema.encodeSync(ClientConfigSchema)
+    return Response.json(encodeClientConfig({ files: config.files }))
+  },
+)

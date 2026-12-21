@@ -16,17 +16,18 @@ import {
   expandRows,
   findMatches,
   hunkPatch,
-  languageOf,
   parseDiff,
-  type SyntaxToken,
 } from "../../shared/diff.ts"
+import { buildTree, visibleOrder } from "../../shared/filetree.ts"
 import {
+  commentAnchorRowId,
   makeComment,
   makeFileComment,
   type ReviewComment,
   reviewMessage,
   type Selection,
   selectedIds,
+  selectionLastRowId,
   selectRange,
 } from "../../shared/review.ts"
 import type { ReviewTargetEncoded } from "../../shared/schemas.ts"
@@ -38,6 +39,7 @@ import {
   commitIndex,
   discardFiles,
   fetchChanges,
+  fetchClientConfig,
   fetchDiff,
   fetchReviewTargets,
   runFetch,
@@ -45,8 +47,8 @@ import {
   stagePaths,
   unstagePaths,
 } from "../api.ts"
-import { highlightRows } from "../highlight.ts"
-import { DiffView, type HunkAction } from "./DiffView.tsx"
+import { DiffView, type HunkAction, type InlineComment } from "./DiffView.tsx"
+import { type FileGroup, FileList, type FilesMode } from "./FileList.tsx"
 import "./changes.css"
 
 const MODE_KEY = "soopgil.diffMode"
@@ -120,7 +122,6 @@ export function ChangesView(props: ChangesViewProps) {
   const [mode, setMode] = createSignal<"unified" | "split">(
     localStorage.getItem(MODE_KEY) === "split" ? "split" : "unified",
   )
-  const [tokens, setTokens] = createSignal<ReadonlyMap<string, readonly SyntaxToken[]>>(new Map())
   const [searchOpen, setSearchOpen] = createSignal(false)
   const [query, setQuery] = createSignal("")
   const [matchIdx, setMatchIdx] = createSignal(-1)
@@ -128,19 +129,43 @@ export function ChangesView(props: ChangesViewProps) {
   const [sel, setSel] = createSignal<Selection | null>(null)
   const [comment, setComment] = createSignal<{ file: boolean } | null>(null)
   const [commentText, setCommentText] = createSignal("")
+  // 편집 중인 queue 항목 index (null = 새 comment)
+  const [editingQueueIndex, setEditingQueueIndex] = createSignal<number | null>(null)
   const [targets, setTargets] = createSignal<readonly ReviewTargetEncoded[]>([])
   const [targetId, setTargetId] = createSignal(localStorage.getItem(TARGET_KEY) ?? "clipboard")
   const [commitMsg, setCommitMsg] = createSignal("")
   const [confirm, setConfirm] = createSignal<Confirm | null>(null)
+  const [filesMode, setFilesMode] = createSignal<FilesMode>("tree")
+  const [collapsed, setCollapsed] = createSignal<ReadonlyMap<string, ReadonlySet<string>>>(
+    new Map(),
+  )
+
+  // 초기 모드를 config 에서 한 번 읽는다 — 이후 변경은 세션 메모리에만 남는다
+  void runFetch(fetchClientConfig()).then((result) => {
+    if (result.ok) setFilesMode(result.data.files)
+  })
 
   const isWorking = () => props.target.kind === "working"
   const files = () => snap()?.files ?? []
   const current = createMemo(() => files().find((f) => f.id === selectedId()) ?? null)
   const repoName = () => props.root.split("/").at(-1) ?? props.root
 
-  const groups = createMemo(() => groupFiles(files()))
-  // 화면 순서 — j/k 이동이 그룹을 넘어간다
-  const ordered = createMemo(() => groups().flatMap((g) => g.files))
+  const groups = createMemo<readonly FileGroup[]>(() =>
+    groupFiles(files()).map((g) => ({ ...g, label: GROUP_LABEL[g.group] })),
+  )
+  // 화면 순서 — j/k 이동이 그룹을 넘어간다; Tree 모드에서는 접힌 디렉터리 아래를 건너뛴다.
+  // 첫 선택도 이 순서를 따라야 tree 맨 위 파일이 열린다
+  function displayOrder(list: readonly ChangeFile[]): ChangeFile[] {
+    const grouped = groupFiles(list)
+    if (filesMode() === "flat") return grouped.flatMap((g) => g.files)
+    return grouped.flatMap((g) => {
+      const byId = new Map(g.files.map((f) => [f.id, f]))
+      return visibleOrder(buildTree(g.files), collapsed().get(g.group) ?? new Set<string>())
+        .map((id) => byId.get(id))
+        .filter((f): f is ChangeFile => f !== undefined)
+    })
+  }
+  const ordered = createMemo(() => displayOrder(files()))
 
   const rows = createMemo((): readonly DiffRow[] => {
     const p = patch()
@@ -149,6 +174,49 @@ export function ChangesView(props: ChangesViewProps) {
   })
   const matches = createMemo(() => findMatches(rows(), query()))
   const selected = createMemo(() => selectedIds(sel(), rows()))
+
+  // 현재 파일에 달린 queue 항목 (index 는 전체 queue 기준)
+  const inlineComments = createMemo((): readonly InlineComment[] => {
+    const f = current()
+    if (!f) return []
+    return props.queue
+      .map((c, i) => ({ comment: c, index: i }))
+      .filter(({ comment: c }) => c.path === f.path && c.group === f.group)
+  })
+
+  // composer anchor rowId: 편집 중이면 해당 comment 의 anchor, 아니면 sel 의 마지막 행
+  const composerAnchorRowId_m = createMemo((): string | "file" | null => {
+    const c = comment()
+    if (!c) return null
+    if (c.file) return "file"
+    const qi = editingQueueIndex()
+    if (qi !== null) {
+      const qc = props.queue[qi]
+      if (!qc) return null
+      if (qc.side === "file") return "file"
+      return commentAnchorRowId(qc, rows()) ?? null
+    }
+    const s = sel()
+    if (!s) return null
+    return selectionLastRowId(s, rows()) ?? null
+  })
+
+  const composerLabel = createMemo((): string => {
+    const f = current()
+    const c = comment()
+    if (!f) return ""
+    if (c?.file) return `${f.path} (whole file)`
+    const s = sel()
+    if (!s) return f.path
+    const nums = rows()
+      .filter((r) => selected().has(r.id))
+      .map((r) => r.newLine ?? r.oldLine)
+      .filter((n): n is number => n !== null)
+    if (nums.length === 0) return f.path
+    const lo = Math.min(...nums)
+    const hi = Math.max(...nums)
+    return lo === hi ? `L${lo}` : `L${lo}–${hi}`
+  })
 
   // ── 데이터 ─────────────────────────────────────────────────────────────────
 
@@ -162,7 +230,7 @@ export function ChangesView(props: ChangesViewProps) {
     const prev = current()
     setSnap(result.data)
     // Solid 2 의 setter 는 flush 전까지 memo 에 반영되지 않으므로 받은 데이터로 바로 순서를 만든다
-    const list = groupFiles(result.data.files).flatMap((g) => g.files)
+    const list = displayOrder(result.data.files)
     // 같은 파일이 group 을 옮겨도(stage 후 등) 따라간다
     const keep =
       list.find((f) => f.id === prev?.id) ?? list.find((f) => f.path === prev?.path) ?? list[0]
@@ -174,7 +242,6 @@ export function ChangesView(props: ChangesViewProps) {
       setFull(null)
       setExpand(new Map())
       setSel(null)
-      setTokens(new Map())
       setMatchIdx(-1)
     }
     if (file.binary && file.image) {
@@ -229,20 +296,6 @@ export function ChangesView(props: ChangesViewProps) {
       const reset = lastFile !== file.id
       lastFile = file.id
       void loadPatch(file, reset)
-    },
-  )
-
-  // syntax highlight — 결과가 늦게 와도 그 사이 다른 파일로 넘어갔으면 버린다
-  let highlightSeq = 0
-  createEffect(
-    () => [rows(), current()] as const,
-    ([list, file]) => {
-      const lang = file ? languageOf(file.path) : null
-      const seq = ++highlightSeq
-      if (!lang || list.length === 0) return
-      void highlightRows(list, lang).then((map) => {
-        if (seq === highlightSeq) setTokens(map)
-      })
     },
   )
 
@@ -361,8 +414,34 @@ export function ChangesView(props: ChangesViewProps) {
 
   function openComment(file: boolean) {
     if (!file && !sel()) return
+    setEditingQueueIndex(null)
     setComment({ file })
     queueMicrotask(() => commentInput?.focus())
+  }
+
+  function onPlusClick(rowId: string, shift: boolean) {
+    // 선택 업데이트 후 composer 열기 — 단, sel() 는 setter 직후에는 아직 flush 되지 않으므로
+    // selectRange 를 직접 호출해서 newSel 을 계산한다
+    const newSel = shift ? selectRange(sel(), rows(), rowId) : selectRange(null, rows(), rowId)
+    setSel(newSel)
+    if (newSel) {
+      setEditingQueueIndex(null)
+      setComment({ file: false })
+      queueMicrotask(() => commentInput?.focus())
+    }
+  }
+
+  function onEditComment(index: number) {
+    const qc = props.queue[index]
+    if (!qc) return
+    setEditingQueueIndex(index)
+    setCommentText(qc.text)
+    setComment({ file: qc.side === "file" })
+    queueMicrotask(() => commentInput?.focus())
+  }
+
+  function onDeleteComment(index: number) {
+    props.setQueue(props.queue.filter((_, i) => i !== index))
   }
 
   function addComment() {
@@ -376,9 +455,18 @@ export function ChangesView(props: ChangesViewProps) {
         c.file || !s
           ? makeFileComment(ref, commentText())
           : makeComment(ref, rows(), s, commentText())
-      props.setQueue([...props.queue, made])
+      const qi = editingQueueIndex()
+      if (qi !== null) {
+        // 편집: 기존 항목 교체 (위치 유지)
+        const next = [...props.queue]
+        next[qi] = made
+        props.setQueue(next)
+      } else {
+        props.setQueue([...props.queue, made])
+      }
       setComment(null)
       setCommentText("")
+      setEditingQueueIndex(null)
       setSel(null)
       pane.focus()
     } catch (e) {
@@ -508,29 +596,6 @@ export function ChangesView(props: ChangesViewProps) {
     }
   }
 
-  function onCommentKey(e: KeyboardEvent) {
-    e.stopPropagation()
-    if (e.isComposing || e.keyCode === 229) return
-    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-      e.preventDefault()
-      addComment()
-    } else if (e.key === "Escape") {
-      e.preventDefault()
-      setComment(null)
-      pane.focus()
-    }
-  }
-
-  const selectionLabel = () => {
-    const f = current()
-    const s = sel()
-    if (!f) return ""
-    if (comment()?.file || !s) return `${f.path} (whole file)`
-    const picked = rows().filter((r) => selected().has(r.id))
-    const nums = picked.map((r) => r.newLine ?? r.oldLine).filter((n): n is number => n !== null)
-    return `${f.path}:${Math.min(...nums)}-${Math.max(...nums)}`
-  }
-
   const short = (sha: string | null) => sha?.slice(0, 7) ?? ""
 
   // ── 화면 ───────────────────────────────────────────────────────────────────
@@ -550,6 +615,7 @@ export function ChangesView(props: ChangesViewProps) {
         <Show when={isWorking()}>
           <div class="cv-commit">
             <textarea
+              class="field"
               placeholder={`Commit message (${stagedCount()} staged) — ⌘/Ctrl+Enter`}
               value={commitMsg()}
               onInput={(e) => setCommitMsg(e.currentTarget.value)}
@@ -563,7 +629,7 @@ export function ChangesView(props: ChangesViewProps) {
             />
             <button
               type="button"
-              class="primary"
+              class="btn"
               disabled={busy() || stagedCount() === 0 || !commitMsg().trim()}
               onClick={() => void doCommit()}
             >
@@ -571,71 +637,32 @@ export function ChangesView(props: ChangesViewProps) {
             </button>
           </div>
         </Show>
-        <div class="cv-files">
-          <Show when={snap() && files().length === 0}>
-            <div class="cv-empty">No changes</div>
-          </Show>
-          <For each={groups()}>
-            {(g) => (
-              <>
-                <div class="cv-group">
-                  {GROUP_LABEL[g.group]} <span>{g.files.length}</span>
-                </div>
-                <For each={g.files}>
-                  {(f) => (
-                    <div
-                      class={["cv-file", { active: f.id === selectedId() }]}
-                      onClick={() => setSelectedId(f.id)}
-                      title={f.oldPath ? `${f.oldPath} → ${f.path}` : f.path}
-                    >
-                      <span class={`st st-${f.status}`}>{f.status}</span>
-                      <span class="name">{f.path}</span>
-                      <span class="num">
-                        <Show when={!f.binary} fallback={<span>bin</span>}>
-                          <span class="add-n">+{f.added}</span>{" "}
-                          <span class="del-n">−{f.deleted}</span>
-                        </Show>
-                      </span>
-                      <Show when={isWorking()}>
-                        <span class="acts" onClick={(e) => e.stopPropagation()}>
-                          <Show
-                            when={
-                              f.group === "unstaged" ||
-                              f.group === "untracked" ||
-                              f.group === "conflict"
-                            }
-                          >
-                            <button type="button" disabled={busy()} onClick={() => void stage(f)}>
-                              Stage
-                            </button>
-                          </Show>
-                          <Show when={f.group === "staged"}>
-                            <button type="button" disabled={busy()} onClick={() => void unstage(f)}>
-                              Unstage
-                            </button>
-                          </Show>
-                          <Show when={f.group !== "conflict"}>
-                            <button
-                              type="button"
-                              class="danger"
-                              disabled={busy()}
-                              onClick={() => askDiscard(f)}
-                            >
-                              Discard
-                            </button>
-                          </Show>
-                        </span>
-                      </Show>
-                    </div>
-                  )}
-                </For>
-              </>
-            )}
-          </For>
-        </div>
+        <FileList
+          groups={groups()}
+          loaded={snap() !== null}
+          selectedId={selectedId()}
+          mode={filesMode()}
+          collapsed={collapsed()}
+          isWorking={isWorking()}
+          busy={busy()}
+          onSelect={setSelectedId}
+          onStage={(f) => void stage(f)}
+          onUnstage={(f) => void unstage(f)}
+          onDiscard={askDiscard}
+          onModeChange={setFilesMode}
+          onToggleDir={(groupKey, dirId) => {
+            const prev = collapsed().get(groupKey) ?? new Set<string>()
+            const next = new Set(prev)
+            if (next.has(dirId)) next.delete(dirId)
+            else next.add(dirId)
+            const map = new Map(collapsed())
+            map.set(groupKey, next)
+            setCollapsed(map)
+          }}
+        />
         <div class="cv-review">
-          <div class="cv-group" style={{ padding: "0" }}>
-            Review <span>{props.queue.length}</span>
+          <div class="cv-group">
+            Review <span class="num">{props.queue.length}</span>
           </div>
           <div class="items">
             <For each={props.queue}>
@@ -649,7 +676,8 @@ export function ChangesView(props: ChangesViewProps) {
                     </span>
                     <button
                       type="button"
-                      aria-label="remove"
+                      class="btn btn-quiet"
+                      aria-label="Remove comment"
                       onClick={() => props.setQueue(props.queue.filter((_, j) => j !== i()))}
                     >
                       ×
@@ -662,6 +690,7 @@ export function ChangesView(props: ChangesViewProps) {
           </div>
           <div class="send">
             <select
+              class="field"
               value={targetId()}
               onFocus={() => void refreshTargets()}
               onChange={(e) => {
@@ -686,7 +715,7 @@ export function ChangesView(props: ChangesViewProps) {
             </select>
             <button
               type="button"
-              class="primary"
+              class="btn btn-primary"
               disabled={busy() || props.queue.length === 0}
               onClick={() => void send()}
             >
@@ -707,6 +736,8 @@ export function ChangesView(props: ChangesViewProps) {
           <span class="grow" />
           <button
             type="button"
+            class="btn"
+            aria-pressed={mode() === "split" ? "true" : "false"}
             onClick={() => {
               const next = mode() === "unified" ? "split" : "unified"
               setMode(next)
@@ -716,7 +747,7 @@ export function ChangesView(props: ChangesViewProps) {
           >
             {mode() === "unified" ? "Split" : "Unified"}
           </button>
-          <button type="button" onClick={props.onClose} title="Esc">
+          <button type="button" class="btn btn-quiet" aria-label="Close" onClick={props.onClose}>
             ✕
           </button>
         </div>
@@ -732,9 +763,11 @@ export function ChangesView(props: ChangesViewProps) {
             <div class="cv-path">
               <span class="grow">{f().oldPath ? `${f().oldPath} → ${f().path}` : f().path}</span>
               <span class="hint">
-                c: comment lines · C: file · /: search · u: split · ]/[: hunk
+                <kbd>c</kbd> comment · <kbd>C</kbd> file · <kbd>/</kbd> search · <kbd>u</kbd> split
+                · <kbd>]</kbd>
+                <kbd>[</kbd> hunk
               </span>
-              <button type="button" onClick={() => openComment(true)}>
+              <button type="button" class="btn" onClick={() => openComment(true)}>
                 Comment file
               </button>
             </div>
@@ -744,6 +777,7 @@ export function ChangesView(props: ChangesViewProps) {
           <div class="cv-search">
             <span>/</span>
             <input
+              class="field"
               ref={(el) => {
                 searchInput = el
               }}
@@ -776,7 +810,7 @@ export function ChangesView(props: ChangesViewProps) {
                 <DiffView
                   rows={rows()}
                   mode={mode()}
-                  tokens={tokens()}
+                  onSelectRange={(anchor, focus) => setSel({ anchor, focus })}
                   selected={selected()}
                   matches={matches()}
                   currentMatch={matchIdx()}
@@ -787,6 +821,27 @@ export function ChangesView(props: ChangesViewProps) {
                   ref={(el) => {
                     diffEl = el
                   }}
+                  inlineComments={inlineComments()}
+                  composerAnchor={composerAnchorRowId_m()}
+                  composerLabel={composerLabel()}
+                  composerText={commentText()}
+                  onComposerInput={setCommentText}
+                  onComposerSubmit={addComment}
+                  onComposerCancel={() => {
+                    setComment(null)
+                    setCommentText("")
+                    setEditingQueueIndex(null)
+                    pane.focus()
+                  }}
+                  onEditComment={onEditComment}
+                  onDeleteComment={onDeleteComment}
+                  onPlusClick={onPlusClick}
+                  onCommentPill={() => openComment(false)}
+                  onClearSel={() => setSel(null)}
+                  composerRef={(el) => {
+                    commentInput = el
+                  }}
+                  sel={sel()}
                 />
               }
             >
@@ -819,33 +874,6 @@ export function ChangesView(props: ChangesViewProps) {
             )}
           </Show>
         </Show>
-        <Show when={comment()}>
-          <div class="cv-comment">
-            <span class="loc">{selectionLabel()}</span>
-            <textarea
-              ref={(el) => {
-                commentInput = el
-              }}
-              value={commentText()}
-              onInput={(e) => setCommentText(e.currentTarget.value)}
-              onKeyDown={onCommentKey}
-              placeholder="Review comment — ⌘/Ctrl+Enter to add, Esc to cancel"
-            />
-            <div class="row">
-              <button type="button" onClick={() => setComment(null)}>
-                Cancel
-              </button>
-              <button
-                type="button"
-                class="primary"
-                disabled={!commentText().trim()}
-                onClick={addComment}
-              >
-                Add to review
-              </button>
-            </div>
-          </div>
-        </Show>
       </div>
 
       <Show when={confirm()}>
@@ -855,12 +883,12 @@ export function ChangesView(props: ChangesViewProps) {
               <strong>{c().title}</strong>
               <span>{c().body}</span>
               <div class="row">
-                <button type="button" onClick={() => setConfirm(null)}>
+                <button type="button" class="btn" onClick={() => setConfirm(null)}>
                   Cancel
                 </button>
                 <button
                   type="button"
-                  class="danger-solid"
+                  class="btn btn-danger-solid"
                   ref={(el) => queueMicrotask(() => el.focus())}
                   onClick={() => {
                     const run = c().run

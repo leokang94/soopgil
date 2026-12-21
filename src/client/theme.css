@@ -1,0 +1,320 @@
+/* soopgil 디자인 토큰과 공용 primitive. 결정의 근거는 DESIGN.md — 둘이 어긋나면 DESIGN.md 를 따른다.
+   컴포넌트는 hex·px 를 직접 쓰지 않고 여기의 변수와 class 만 쓴다. */
+
+@font-face {
+  font-family: "SUIT Variable";
+  src: url("@sun-typeface/suit/fonts/variable/woff2/SUIT-Variable.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+/* 글꼴 안의 lexer 가 문맥을 보고 색 glyph 를 고른다 — tokenizer·worker 없이 diff 를 칠한다 (OFL + MIT, fonts/ 참조) */
+@font-face {
+  font-family: "Geist Mono Highlight";
+  src: url("./fonts/GeistMonoHighlight.woff2") format("woff2");
+  font-display: swap;
+}
+
+/* THME 1 이 쓰는 palette 0–7 을 trail 페인트로 덮는다.
+   역할: 0 comment · 1 string · 2 number · 3 keyword · 4 type · 5 function · 6 constant · 7 plain */
+@font-palette-values --code-dark {
+  font-family: "Geist Mono Highlight";
+  base-palette: 1;
+  override-colors:
+    0 oklch(0.58 0.02 150),
+    1 oklch(0.8 0.12 140),
+    2 oklch(0.82 0.12 80),
+    3 oklch(0.74 0.14 28),
+    4 oklch(0.8 0.09 195),
+    5 oklch(0.78 0.1 255),
+    6 oklch(0.82 0.12 80),
+    7 oklch(0.92 0.008 110);
+}
+@font-palette-values --code-light {
+  font-family: "Geist Mono Highlight";
+  base-palette: 0;
+  override-colors:
+    0 oklch(0.58 0.02 150),
+    1 oklch(0.5 0.13 145),
+    2 oklch(0.55 0.12 70),
+    3 oklch(0.52 0.18 28),
+    4 oklch(0.5 0.09 200),
+    5 oklch(0.48 0.15 260),
+    6 oklch(0.55 0.12 70),
+    7 oklch(0.25 0.02 160);
+}
+
+:root {
+  color-scheme: light dark;
+
+  --font-sans: "SUIT Variable", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  /* Commit Mono 에 한글이 없어 diff 안 한글은 sans 로 떨어진다 */
+  --font-mono: "Commit Mono", "SUIT Variable", "Apple SD Gothic Neo", ui-monospace, monospace;
+  --font-code: "Geist Mono Highlight", var(--font-mono);
+  --code-palette: --code-dark;
+
+  /* major second(1.125), base 13px */
+  --fs-1: 11.5px;
+  --fs-2: 13px;
+  --fs-3: 14.5px;
+  --fs-4: 16.5px;
+
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+
+  --r-1: 3px;
+  --r-2: 6px;
+
+  --dur: 120ms;
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  /* 숲 바닥 — 청회색 대신 초록 쪽으로 기운 neutral */
+  --bg: oklch(0.185 0.012 160);
+  --surface: oklch(0.215 0.013 160);
+  --surface-2: oklch(0.255 0.014 160);
+  --border: oklch(0.31 0.014 160);
+  --fg: oklch(0.93 0.008 110);
+  --muted: oklch(0.7 0.014 140);
+  --faint: oklch(0.55 0.014 150);
+  --accent: oklch(0.76 0.16 60);
+  --accent-fg: oklch(0.2 0.03 60);
+  --add: oklch(0.76 0.14 145);
+  --del: oklch(0.7 0.16 25);
+  --warn: oklch(0.82 0.13 85);
+  --hit: oklch(0.82 0.13 85 / 0.18);
+  --shadow-overlay: 0 12px 32px oklch(0.05 0.01 160 / 0.55);
+
+  /* trail 페인트 — 등산로 blaze 색. accent(주황)는 일부러 뺐다 */
+  --lane-0: oklch(0.72 0.17 28);
+  --lane-1: oklch(0.84 0.14 95);
+  --lane-2: oklch(0.72 0.13 262);
+  --lane-3: oklch(0.78 0.14 145);
+  --lane-4: oklch(0.73 0.13 335);
+  --lane-5: oklch(0.77 0.1 195);
+  --lane-6: oklch(0.88 0.01 100);
+  --lane-7: oklch(0.72 0.09 115);
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --code-palette: --code-light;
+    /* 측량 지도 종이 — cream 이 아닌 옅은 세이지 */
+    --bg: oklch(0.982 0.004 140);
+    --surface: oklch(0.958 0.007 140);
+    --surface-2: oklch(0.93 0.009 140);
+    --border: oklch(0.87 0.01 145);
+    --fg: oklch(0.25 0.02 160);
+    --muted: oklch(0.46 0.018 150);
+    --faint: oklch(0.6 0.014 150);
+    --accent: oklch(0.6 0.17 50);
+    --accent-fg: oklch(0.99 0.01 60);
+    --add: oklch(0.55 0.14 145);
+    --del: oklch(0.55 0.18 25);
+    --warn: oklch(0.62 0.13 75);
+    --hit: oklch(0.85 0.14 90 / 0.45);
+    --shadow-overlay: 0 12px 32px oklch(0.3 0.02 160 / 0.18);
+
+    --lane-0: oklch(0.56 0.19 28);
+    --lane-1: oklch(0.66 0.14 85);
+    --lane-2: oklch(0.52 0.16 262);
+    --lane-3: oklch(0.55 0.14 145);
+    --lane-4: oklch(0.52 0.15 335);
+    --lane-5: oklch(0.55 0.1 200);
+    --lane-6: oklch(0.42 0.01 150);
+    --lane-7: oklch(0.55 0.09 115);
+  }
+}
+
+/* ── reset ── */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-sans);
+  font-size: var(--fs-2);
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+code,
+kbd,
+.mono {
+  font-family: var(--font-mono);
+}
+.num {
+  font-variant-numeric: tabular-nums;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+::selection {
+  background: color-mix(in oklch, var(--accent) 35%, transparent);
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+/* ── 버튼: 의미가 아니라 중요도로 구분한다 ── */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-height: 24px;
+  padding: 0 var(--sp-2);
+  font-size: var(--fs-1);
+  font-weight: 500;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--r-1);
+  cursor: pointer;
+}
+.btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.btn:hover:not(:disabled) {
+  color: var(--fg);
+  background: var(--surface-2);
+}
+.btn:active:not(:disabled) {
+  background: var(--border);
+}
+.btn[aria-pressed="true"] {
+  color: var(--fg);
+  background: var(--surface-2);
+}
+.btn-primary {
+  color: var(--accent-fg);
+  background: var(--accent);
+  border-color: transparent;
+  font-weight: 600;
+}
+.btn-primary:hover:not(:disabled) {
+  color: var(--accent-fg);
+  background: color-mix(in oklch, var(--accent) 88%, var(--fg));
+}
+.btn-quiet {
+  border-color: transparent;
+}
+.btn-danger:hover:not(:disabled) {
+  color: var(--del);
+}
+
+/* ── 입력 ── */
+.field {
+  min-height: 24px;
+  padding: 0 var(--sp-2);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--r-1);
+}
+.field:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+textarea.field {
+  padding: var(--sp-1) var(--sp-2);
+  line-height: 1.5;
+}
+select.field {
+  appearance: none;
+  padding-right: var(--sp-5);
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position:
+    calc(100% - 11px) 50%,
+    calc(100% - 7px) 50%;
+  background-size: 4px 4px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+
+/* ── ref chip ── */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 5px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  line-height: 1;
+  white-space: nowrap;
+  border-radius: var(--r-1);
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+/* 로컬 branch 는 자기 lane 색 테두리 — `--chip` 을 inline 으로 넘긴다 */
+.chip-branch {
+  color: var(--chip, var(--fg));
+  border-color: color-mix(in oklch, var(--chip, var(--fg)) 60%, transparent);
+}
+.chip-head {
+  color: var(--accent-fg);
+  background: var(--accent);
+  border-color: transparent;
+  font-weight: 600;
+}
+.chip-tag::before {
+  content: "#";
+  color: var(--faint);
+  margin-right: 1px;
+}
+.chip-remote {
+  color: var(--faint);
+  border-style: dashed;
+}
+
+kbd {
+  display: inline-block;
+  min-width: 16px;
+  padding: 0 4px;
+  font-size: var(--fs-1);
+  line-height: 16px;
+  text-align: center;
+  color: var(--muted);
+  background: var(--surface-2);
+  border-radius: var(--r-1);
+}
+
+/* ── overlay·toast: shadow 는 여기에만 ── */
+.elevated {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-2);
+  box-shadow: var(--shadow-overlay);
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+.pop-in {
+  animation: pop-in var(--dur) var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  .pop-in {
+    animation: none;
+  }
+}

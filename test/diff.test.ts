@@ -9,7 +9,6 @@ import {
   findMatches,
   hunkPatch,
   markMatches,
-  mergeParts,
   parseDiff,
   splitRows,
 } from "../src/shared/diff.ts"
@@ -106,7 +105,7 @@ describe("splitRows", () => {
   })
 })
 
-describe("search / syntax 병합", () => {
+describe("search", () => {
   it("smartcase: 소문자 쿼리는 대소문자 무시, 대문자가 있으면 구분", () => {
     const rows = parseDiff("@@ -1,1 +1,1 @@\n-Foo foo\n+한글 foo\n")
     expect(findMatches(rows, "foo")).toHaveLength(3)
@@ -114,23 +113,17 @@ describe("search / syntax 병합", () => {
     expect(findMatches(rows, "한글")).toEqual([{ rowId: rows[2]!.id, start: 0, end: 2 }])
   })
 
-  it("mergeParts·markMatches 는 원문을 잃지 않고 경계를 합친다", () => {
+  it("markMatches 는 원문을 잃지 않고 변경 경계 위에 검색 범위를 자른다", () => {
     const parts = [
       { text: "const ", changed: false },
       { text: "x", changed: true },
     ]
-    const merged = mergeParts(parts, [
-      { text: "const", color: "#f00" },
-      { text: " x", color: "#0f0" },
-    ])
-    expect(merged.map((p) => [p.text, p.changed, p.color])).toEqual([
-      ["const", false, "#f00"],
-      [" ", false, "#0f0"],
-      ["x", true, "#0f0"],
-    ])
-    const marked = markMatches(merged, [{ start: 4, end: 7, current: true }])
+    const marked = markMatches(parts, [{ start: 4, end: 7, current: true }])
     expect(marked.map((p) => p.text).join("")).toBe("const x")
-    expect(marked.filter((p) => p.match).map((p) => p.text)).toEqual(["t", " ", "x"])
+    expect(marked.filter((p) => p.match).map((p) => [p.text, p.changed])).toEqual([
+      ["t ", false],
+      ["x", true],
+    ])
   })
 })
 

@@ -102,3 +102,10 @@ export const ServerStateSchema = Schema.Struct({
   token: Schema.String,
 })
 export type ServerState = typeof ServerStateSchema.Type
+
+// ── 클라이언트 설정 ────────────────────────────────────────────────────────────
+
+export const ClientConfigSchema = Schema.Struct({
+  files: Schema.Literals(["tree", "flat"] as const),
+})
+export type ClientConfig = typeof ClientConfigSchema.Type

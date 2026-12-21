@@ -8,7 +8,12 @@ import {
   type DiscardRequest,
   targetParams,
 } from "../shared/changes.ts"
-import { type RepoSnapshot, RepoSnapshotSchema, ReviewTargetSchema } from "../shared/schemas.ts"
+import {
+  ClientConfigSchema,
+  type RepoSnapshot,
+  RepoSnapshotSchema,
+  ReviewTargetSchema,
+} from "../shared/schemas.ts"
 
 export class ApiError {
   readonly _tag = "ApiError"
@@ -189,3 +194,5 @@ export const fetchReviewTargets = () =>
   getJson("/api/review/targets", Schema.Array(ReviewTargetSchema))
 export const sendReview = (targetId: string, message: string) =>
   postJson("/api/review/send", { targetId, message })
+
+export const fetchClientConfig = () => getJson("/api/client-config", ClientConfigSchema)

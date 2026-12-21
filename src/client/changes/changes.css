@@ -1,55 +1,22 @@
-/* Changes view — graph 와 같은 GitHub dark 계열 팔레트 */
+/* Changes view — 테마 토큰만. hex·rgb 없음. 결정의 근거는 DESIGN.md 와 theme.css */
+
 .cv {
   display: flex;
   height: 100%;
   min-width: 0;
   outline: none;
-  font-size: 13px;
-  color: #c9d1d9;
-  background: #0d1117;
-}
-.cv button {
-  font: inherit;
-  font-size: 12px;
-  color: #c9d1d9;
-  background: #21262d;
-  border: 1px solid #30363d;
-  border-radius: 4px;
-  padding: 1px 8px;
-  cursor: pointer;
-}
-.cv button:where(:hover:not(:disabled)) {
-  background: #30363d;
-}
-.cv button:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-.cv button.primary {
-  background: #238636;
-  border-color: #2ea043;
-  color: #fff;
-}
-.cv button.danger {
-  color: #f85149;
-}
-.cv textarea,
-.cv select,
-.cv input {
-  font: inherit;
-  color: #c9d1d9;
-  background: #0d1117;
-  border: 1px solid #30363d;
-  border-radius: 4px;
+  font-size: var(--fs-2);
+  color: var(--fg);
+  background: var(--bg);
 }
 
-/* ── 파일 목록 ── */
+/* ── 파일 목록 사이드바 ── */
 .cv-side {
   width: 300px;
   flex: none;
   display: flex;
   flex-direction: column;
-  border-right: 1px solid #21262d;
+  border-right: 1px solid var(--border);
   min-height: 0;
 }
 .cv-files {
@@ -57,152 +24,92 @@
   overflow-y: auto;
   min-height: 0;
 }
+
+/* 그룹 헤더: sentence case, 개수는 --faint */
 .cv-group {
-  padding: 6px 10px 2px;
-  font-size: 11px;
+  padding: var(--sp-1) var(--sp-2) 2px;
+  font-size: var(--fs-1);
   font-weight: 600;
-  color: #8b949e;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  color: var(--muted);
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--sp-1);
 }
-.cv-file {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 10px;
-  cursor: pointer;
-  white-space: nowrap;
+.cv-group .num {
+  color: var(--faint);
+  font-weight: 400;
 }
-.cv-file:hover {
-  background: #161b22;
-}
-.cv-file.active {
-  background: #1f2d3d;
-  box-shadow: inset 2px 0 0 #58a6ff;
-}
-.cv-file .st {
-  width: 12px;
-  font-family: ui-monospace, monospace;
-  font-weight: 700;
-  flex: none;
-}
-.st-A,
-.st-\? {
-  color: #3fb950;
-}
-.st-D {
-  color: #f85149;
-}
-.st-M,
-.st-T {
-  color: #d29922;
-}
-.st-R,
-.st-C {
-  color: #a371f7;
-}
-.st-U {
-  color: #f85149;
-}
-.cv-file .name {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  direction: rtl;
-  text-align: left;
-}
-.cv-file .num {
-  font-size: 11px;
-  font-family: ui-monospace, monospace;
-  flex: none;
-}
-.cv-file .acts {
-  display: none;
-  gap: 3px;
-  flex: none;
-}
-.cv-file:hover .acts,
-.cv-file.active .acts {
-  display: flex;
-}
-.cv-file .acts button {
-  padding: 0 5px;
-  font-size: 11px;
-}
-.add-n {
-  color: #3fb950;
-}
-.del-n {
-  color: #f85149;
-}
-.cv-empty {
-  padding: 16px;
-  color: #6e7681;
+/* review 패널 안의 헤더는 패널이 이미 padding 을 가지므로 추가 padding 없앤다 */
+.cv-review > .cv-group {
+  padding: 0 0 var(--sp-1);
 }
 
-/* ── commit box ── */
+/* ── commit 박스 ── */
 .cv-commit {
-  padding: 8px 10px;
-  border-bottom: 1px solid #21262d;
+  padding: var(--sp-2);
+  border-bottom: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  gap: 6px;
-}
-.cv-commit textarea {
-  resize: vertical;
-  min-height: 44px;
-  padding: 4px 6px;
+  gap: var(--sp-1);
+  flex: none;
 }
 
 /* ── review 패널 ── */
 .cv-review {
-  border-top: 1px solid #21262d;
-  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+  padding: var(--sp-2);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--sp-1);
   max-height: 45%;
   min-height: 0;
+  flex: none;
 }
 .cv-review .items {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--sp-1);
   min-height: 0;
 }
 .cv-review .item {
-  background: #161b22;
-  border: 1px solid #21262d;
-  border-radius: 4px;
-  padding: 4px 6px;
-  font-size: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-1);
+  padding: var(--sp-1) var(--sp-2);
+  font-size: var(--fs-1);
 }
 .cv-review .loc {
-  font-family: ui-monospace, monospace;
-  color: #79c0ff;
+  font-family: var(--font-mono);
+  color: var(--accent);
   display: flex;
   justify-content: space-between;
+  align-items: center;
 }
 .cv-review .item .txt {
-  color: #8b949e;
+  color: var(--muted);
   white-space: pre-wrap;
   overflow: hidden;
   max-height: 3.6em;
 }
 .cv-review .send {
   display: flex;
-  gap: 6px;
+  gap: var(--sp-1);
+  align-items: center;
 }
-.cv-review select {
+
+/* ── field 수정자: 낮은 특이도 먼저, 높은 특이도 나중 ── */
+/* 검색 input 너비 — (0,2,0) */
+.cv-search .field {
+  width: 220px;
+}
+/* review target select: 나머지 너비를 채운다 — (0,3,0) */
+.cv-review .send .field {
   flex: 1;
   min-width: 0;
 }
 
-/* ── diff ── */
+/* ── 메인 diff 영역 ── */
 .cv-main {
   flex: 1;
   min-width: 0;
@@ -210,39 +117,45 @@
   flex-direction: column;
   min-height: 0;
 }
+
+/* commit 제목 헤더 */
 .cv-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 10px;
-  border-bottom: 1px solid #21262d;
-  background: #161b22;
-  min-height: 28px;
+  gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-2);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  min-height: 32px;
   flex: none;
 }
 .cv-head .title {
+  font-size: var(--fs-3);
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .cv-head .sub {
-  color: #6e7681;
-  font-family: ui-monospace, monospace;
-  font-size: 12px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  color: var(--faint);
   white-space: nowrap;
 }
 .cv-head .grow {
   flex: 1;
 }
+
+/* 파일 경로 바 */
 .cv-path {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 3px 10px;
-  border-bottom: 1px solid #21262d;
-  font-family: ui-monospace, monospace;
-  font-size: 12px;
+  gap: var(--sp-2);
+  padding: 3px var(--sp-2);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
   flex: none;
 }
 .cv-path .grow {
@@ -251,39 +164,53 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* 단축키 힌트: faint, kbd 태그는 theme.css 에서 스타일됨 */
+.hint {
+  color: var(--faint);
+  font-size: var(--fs-1);
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-wrap: wrap;
+}
+
+/* 검색 바 */
 .cv-search {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px 10px;
-  border-bottom: 1px solid #21262d;
+  gap: var(--sp-1);
+  padding: var(--sp-1) var(--sp-2);
+  border-bottom: 1px solid var(--border);
   flex: none;
 }
-.cv-search input {
-  width: 220px;
-  padding: 1px 6px;
-}
+
+/* 안내 메시지 */
 .cv-note {
-  padding: 6px 10px;
-  color: #8b949e;
-  font-size: 12px;
+  padding: var(--sp-1) var(--sp-2);
+  color: var(--muted);
+  font-size: var(--fs-1);
 }
 .cv-error {
-  padding: 6px 10px;
-  color: #f85149;
-  background: #2d1414;
-  font-size: 12px;
+  padding: var(--sp-1) var(--sp-2);
+  color: var(--del);
+  background: color-mix(in oklch, var(--del) 10%, var(--surface));
+  font-size: var(--fs-1);
   white-space: pre-wrap;
+  cursor: pointer;
 }
 
+/* ── diff 뷰 ── */
 .dv {
   flex: 1;
   overflow: auto;
   position: relative;
   min-height: 0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-2);
 }
+
+/* dl.height = LINE_H(20px) 과 정확히 맞춰야 가상화가 올바르다 */
 .dl {
   position: absolute;
   left: 0;
@@ -293,88 +220,119 @@
   line-height: 20px;
   white-space: pre;
 }
+
+/* 줄 번호: faint tabular mono */
 .dl .ln {
   width: 48px;
   flex: none;
   text-align: right;
   padding-right: 6px;
-  color: #484f58;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
   user-select: none;
   cursor: pointer;
 }
+
+/* +/- 마커: 기본 faint, add/del 행에서 채색 */
 .dl .mk {
   width: 16px;
   flex: none;
   text-align: center;
-  color: #6e7681;
+  color: var(--faint);
   user-select: none;
 }
+/* syntax 색은 글꼴이 칠한다 — 줄 단위로 문맥을 읽으므로 diff 의 행 분할과 맞는다 */
 .dl .code {
   padding-right: 16px;
+  font-family: var(--font-code);
+  font-kerning: none;
+  font-variation-settings: "THME" 1;
+  font-palette: var(--code-palette);
 }
+
+/* add/del 배경: color-mix 로 테마 색에서 파생 */
 .dl.add {
-  background: rgba(46, 160, 67, 0.15);
+  background: color-mix(in oklch, var(--add) 12%, transparent);
 }
 .dl.del {
-  background: rgba(248, 81, 73, 0.15);
+  background: color-mix(in oklch, var(--del) 12%, transparent);
 }
+/* gutter: add/del 마커를 더 진하게 — 색만으로 의미를 전달하지 않고 문자(+/-)도 함께 */
 .dl.add .mk {
-  color: #3fb950;
+  color: var(--add);
+  background: color-mix(in oklch, var(--add) 20%, transparent);
 }
 .dl.del .mk {
-  color: #f85149;
+  color: var(--del);
+  background: color-mix(in oklch, var(--del) 20%, transparent);
 }
+
+/* hunk 헤더: surface 배경 + muted mono */
 .dl.hunk {
-  background: #121d2f;
-  color: #79c0ff;
-  gap: 8px;
-  padding-left: 8px;
+  background: var(--surface);
+  color: var(--muted);
+  gap: var(--sp-2);
+  padding-left: var(--sp-2);
 }
-.dl.hunk button {
+/* hunk 행 안 버튼: 20px 행에 맞게 최소 높이를 낮춘다 */
+.dl.hunk .btn {
+  min-height: 16px;
   height: 16px;
-  line-height: 14px;
   margin-top: 2px;
-  font-size: 11px;
-  padding: 0 6px;
+  font-size: var(--fs-1);
+  padding: 0 var(--sp-1);
 }
+
+/* 숨은 줄 펼치기 */
 .dl.expand {
-  background: #10161f;
-  color: #58a6ff;
+  background: var(--surface);
+  color: var(--accent);
   cursor: pointer;
   padding-left: 110px;
 }
 .dl.expand:hover {
-  background: #162232;
+  background: var(--surface-2);
 }
+
+/* 메타·잘림 안내 */
 .dl.meta,
 .dl.truncated {
-  color: #8b949e;
+  color: var(--muted);
   font-style: italic;
   padding-left: 110px;
 }
+
+/* 선택·댓글 줄: accent tint — 색 외에 inset shadow 로도 구분 */
 .dl.sel,
 .dh.sel {
-  box-shadow: inset 3px 0 0 #d29922;
-  background-color: rgba(210, 153, 34, 0.18);
+  box-shadow: inset 3px 0 0 var(--accent);
+  background-color: color-mix(in oklch, var(--accent) 12%, transparent);
 }
+
+/* inline 변경 강조 */
 .chg-add {
-  background: rgba(46, 160, 67, 0.4);
+  background: color-mix(in oklch, var(--add) 40%, transparent);
   border-radius: 2px;
 }
 .chg-del {
-  background: rgba(248, 81, 73, 0.4);
+  background: color-mix(in oklch, var(--del) 40%, transparent);
   border-radius: 2px;
 }
+
+/* 검색 하이라이트 */
 .m-hit {
-  background: rgba(210, 153, 34, 0.45);
-  color: #fff;
+  background: var(--hit);
 }
-.m-cur {
-  background: #d29922;
-  color: #0d1117;
+/* .m-cur: 토큰 색(.dv .code span 규칙)보다 높은 특이도로 색과 배경을 함께 덮는다 */
+.dv .code .m-cur {
+  background: var(--accent);
+  color: var(--accent-fg);
 }
-/* split view: 왼쪽·오른쪽 반쪽 */
+
+/* split view */
+/* split 행은 화면 폭에 고정한다 — 내용 폭으로 늘어나면 긴 줄이 반대쪽 절반을 밀어낸다 */
 .dl.split {
+  right: 0;
   padding: 0;
 }
 .dh {
@@ -382,55 +340,206 @@
   min-width: 0;
   display: flex;
   overflow: hidden;
+  /* + 버튼을 gutter 위에 띄우는 기준 */
+  position: relative;
 }
 .dh + .dh {
-  border-left: 1px solid #21262d;
+  border-left: 1px solid var(--border);
 }
 .dh.add {
-  background: rgba(46, 160, 67, 0.15);
+  background: color-mix(in oklch, var(--add) 12%, transparent);
 }
 .dh.del {
-  background: rgba(248, 81, 73, 0.15);
+  background: color-mix(in oklch, var(--del) 12%, transparent);
 }
+/* 빈 반쪽: 사선 패턴으로 채운다 */
 .dh.empty {
-  background: repeating-linear-gradient(135deg, #0d1117, #0d1117 4px, #12161d 4px, #12161d 8px);
+  background: repeating-linear-gradient(135deg, var(--bg) 0 4px, var(--surface) 4px 8px);
 }
 
-/* comment 상자 */
-.cv-comment {
-  border-top: 1px solid #30363d;
-  background: #161b22;
-  padding: 8px 10px;
+/* split view: gutter 고정, code 만 가로 스크롤
+   --left-scroll-x / --right-scroll-x 는 DiffView 가 .dv 에 inline style 로 설정한다 */
+.dh-code-clip {
+  flex: 1;
+  overflow: hidden;
+  min-width: 0;
+  position: relative;
+}
+.dh-code-inner {
+  display: inline-block;
+  white-space: pre;
+}
+.dh-l .dh-code-inner {
+  transform: translateX(calc(-1 * var(--left-scroll-x, 0px)));
+}
+.dh-r .dh-code-inner {
+  transform: translateX(calc(-1 * var(--right-scroll-x, 0px)));
+}
+
+/* split 가로 스크롤바 strip — .dv 하단에 sticky */
+.dv-scrollbars {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  height: 12px;
+}
+.dv-scrollbar {
+  flex: 1;
+  overflow-x: auto;
+  overflow-y: hidden;
+  height: 12px;
+}
+.dv-scrollbar + .dv-scrollbar {
+  border-left: 1px solid var(--border);
+}
+.dv-scrollbar::-webkit-scrollbar {
+  height: 8px;
+}
+.dv-scrollbar::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 4px;
+}
+.dv-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: var(--muted);
+}
+
+/* ── hover + comment 버튼 ── */
+/* gutter 위에 겹쳐 띄운다 — 흐름 안에 넣으면 hover 때마다 코드가 옆으로 밀린다 */
+.dl .dl-plus,
+.dh .dl-plus {
+  position: absolute;
+  top: 0;
+  z-index: 1;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: var(--r-1);
+  color: var(--accent-fg);
+  background: var(--accent);
+  font-family: var(--font-sans);
+  font-size: var(--fs-2);
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+/* unified: 줄번호 두 칸(48px×2) 끝, split: 한 칸 끝 — marker 칸 위에 걸친다 */
+.dl .dl-plus {
+  left: 88px;
+}
+.dh .dl-plus {
+  left: 40px;
+}
+.dl:hover .dl-plus,
+.dh:hover .dl-plus {
+  display: flex;
+}
+.dl:hover .dl-plus:hover,
+.dh:hover .dl-plus:hover {
+  transform: scale(1.1);
+}
+
+/* ── 가변 높이 블록 항목: GitHub review thread 처럼 코드 열에 맞춰 들여 쓴 카드 ── */
+.dv-block {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  padding: var(--sp-2) var(--sp-4) var(--sp-2) 112px;
+  font-family: var(--font-sans);
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+
+.dv-composer,
+.dv-card {
+  max-width: 760px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  flex: none;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-2);
 }
-.cv-comment .loc {
-  font-family: ui-monospace, monospace;
-  font-size: 12px;
-  color: #79c0ff;
+.dv-composer {
+  border-color: color-mix(in oklch, var(--accent) 55%, var(--border));
 }
-.cv-comment textarea {
-  min-height: 60px;
-  padding: 4px 6px;
+.dv-composer textarea {
+  min-height: 72px;
+  resize: vertical;
+  font-family: var(--font-sans);
 }
-.cv-comment .row {
+.dv-composer-loc,
+.dv-card-loc {
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  color: var(--muted);
+}
+.dv-composer-row {
   display: flex;
-  gap: 6px;
+  gap: var(--sp-2);
   justify-content: flex-end;
   align-items: center;
 }
-.hint {
-  color: #6e7681;
-  font-size: 11px;
+.dv-card-text {
+  font-size: var(--fs-2);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.dv-card-row {
+  display: flex;
+  gap: var(--sp-1);
+  margin-left: calc(-1 * var(--sp-2));
 }
 
-/* image diff */
+/* 선택 범위 아래 떠 있는 action pill */
+.dv-pill {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: var(--sp-1);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-2);
+  padding: 2px var(--sp-1);
+  box-shadow: var(--shadow-overlay);
+  z-index: 10;
+}
+
+/* ── comment 상자 (ChangesView 의 파일 레벨 composer 는 DiffView 가 처리하므로 이 규칙은 유지) ── */
+.cv-comment {
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  padding: var(--sp-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  flex: none;
+}
+.cv-comment .loc {
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  color: var(--accent);
+}
+.cv-comment .row {
+  display: flex;
+  gap: var(--sp-1);
+  justify-content: flex-end;
+  align-items: center;
+}
+
+/* ── image diff ── */
 .cv-images {
   display: flex;
-  gap: 16px;
-  padding: 16px;
+  gap: var(--sp-4);
+  padding: var(--sp-4);
   overflow: auto;
 }
 .cv-images figure {
@@ -439,47 +548,54 @@
   min-width: 0;
 }
 .cv-images figcaption {
-  font-size: 12px;
-  margin-bottom: 6px;
+  font-size: var(--fs-1);
+  margin-bottom: var(--sp-1);
 }
 .cv-images img {
   max-width: 100%;
-  background: repeating-conic-gradient(#222 0% 25%, #2c2c2c 0% 50%) 50% / 16px 16px;
-  border: 1px solid #30363d;
+  min-width: 96px;
+  image-rendering: pixelated;
+  /* 체커보드: CSS 변수로 — hex 없음 */
+  background:
+    repeating-conic-gradient(var(--surface) 0% 25%, var(--surface-2) 0% 50%) 50% / 16px 16px;
+  border: 1px solid var(--border);
 }
 
-/* 확인 대화상자 */
+/* ── 확인 대화상자 ── */
 .cv-modal {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.6);
+  /* 반투명 어두운 오버레이 — oklch 는 hex/rgb 가 아님 */
+  background: oklch(0 0 0 / 0.6);
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 300;
 }
 .cv-modal .box {
-  background: #1c2128;
-  border: 1px solid #444c56;
-  border-radius: 8px;
-  padding: 16px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-2);
+  padding: var(--sp-4);
   max-width: 480px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--sp-2);
 }
 .cv-modal .box .row {
   display: flex;
-  gap: 8px;
+  gap: var(--sp-2);
   justify-content: flex-end;
 }
-.cv button.danger-solid {
-  background: #da3633;
-  border-color: #f85149;
-  color: #fff;
+
+/* 위험 행동 확인 버튼: .btn-danger 는 hover 만 바꾸므로 채워진 버전을 별도로 정의 */
+.btn-danger-solid {
+  background: var(--del);
+  border-color: transparent;
+  color: var(--bg);
+  font-weight: 600;
 }
-/* 아이콘처럼 작은 이미지도 차이가 보이게 키워서 픽셀 그대로 그린다 */
-.cv-images img {
-  min-width: 96px;
-  image-rendering: pixelated;
+.btn-danger-solid:hover:not(:disabled) {
+  background: color-mix(in oklch, var(--del) 85%, var(--fg));
+  color: var(--bg);
 }

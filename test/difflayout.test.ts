@@ -1,0 +1,236 @@
+import { describe, expect, it } from "bun:test"
+import { parseDiff } from "../src/shared/diff.ts"
+import {
+  computeOffsets,
+  indexAtScrollTop,
+  revealScrollTop,
+  visibleRange,
+} from "../src/shared/difflayout.ts"
+import {
+  commentAnchorIndex,
+  commentAnchorRowId,
+  type ReviewComment,
+  selectionLastRowId,
+} from "../src/shared/review.ts"
+
+// ── computeOffsets ───────────────────────────────────────────────────────────
+
+describe("computeOffsets", () => {
+  it("빈 배열 → [0]", () => {
+    expect(Array.from(computeOffsets([]))).toEqual([0])
+  })
+
+  it("균등 높이 20px × 3", () => {
+    expect(Array.from(computeOffsets([20, 20, 20]))).toEqual([0, 20, 40, 60])
+  })
+
+  it("가변 높이 블록 포함 — row row composer row", () => {
+    // row(20) row(20) composer(80) row(20) → offsets
+    expect(Array.from(computeOffsets([20, 20, 80, 20]))).toEqual([0, 20, 40, 120, 140])
+  })
+
+  it("단일 항목", () => {
+    expect(Array.from(computeOffsets([100]))).toEqual([0, 100])
+  })
+})
+
+// ── indexAtScrollTop ─────────────────────────────────────────────────────────
+
+describe("indexAtScrollTop", () => {
+  // 4 items each 20px: offsets = [0, 20, 40, 60, 80]
+  const offsets = [0, 20, 40, 60, 80]
+
+  it("scrollTop 0 → index 0", () => {
+    expect(indexAtScrollTop(offsets, 0)).toBe(0)
+  })
+
+  it("scrollTop 20 → index 1 (두 번째 항목 경계)", () => {
+    expect(indexAtScrollTop(offsets, 20)).toBe(1)
+  })
+
+  it("scrollTop 25 → index 1 (두 번째 항목 중간)", () => {
+    expect(indexAtScrollTop(offsets, 25)).toBe(1)
+  })
+
+  it("scrollTop 59 → index 2", () => {
+    expect(indexAtScrollTop(offsets, 59)).toBe(2)
+  })
+
+  it("scrollTop 79 → index 3", () => {
+    expect(indexAtScrollTop(offsets, 79)).toBe(3)
+  })
+
+  it("가변 높이 블록 — offsets [0, 20, 40, 120, 140]", () => {
+    const o = [0, 20, 40, 120, 140]
+    expect(indexAtScrollTop(o, 41)).toBe(2) // composer 항목 안
+    expect(indexAtScrollTop(o, 120)).toBe(3) // 네 번째 항목 경계
+  })
+})
+
+// ── visibleRange ─────────────────────────────────────────────────────────────
+
+describe("visibleRange", () => {
+  // 5 items × 20px: offsets = [0, 20, 40, 60, 80, 100]
+  const offsets = [0, 20, 40, 60, 80, 100]
+
+  it("뷰포트 60px, overscan 0 → [0, 3)", () => {
+    const [s, e] = visibleRange(offsets, 0, 60, 0)
+    expect(s).toBe(0)
+    expect(e).toBe(3)
+  })
+
+  it("overscan 20px 적용", () => {
+    // scrollTop=60, viewportH=20, overscan=20: top=40, bottom=100 → items 2..4
+    const [s, e] = visibleRange(offsets, 60, 20, 20)
+    expect(s).toBe(2)
+    expect(e).toBe(5)
+  })
+
+  it("가변 높이 블록 — offsets [0, 20, 40, 120, 140, 160]", () => {
+    const o = [0, 20, 40, 120, 140, 160]
+    // scrollTop=0, viewportH=60, overscan=0: items 0,1,2 (top=0,20,40 < 60)
+    const [s, e] = visibleRange(o, 0, 60, 0)
+    expect(s).toBe(0)
+    expect(e).toBe(3)
+  })
+
+  it("scrollTop 하단 → 마지막 항목 포함", () => {
+    const [s, e] = visibleRange(offsets, 80, 60, 0)
+    expect(s).toBe(4)
+    expect(e).toBe(5)
+  })
+
+  it("빈 배열 → [0, 0)", () => {
+    const [s, e] = visibleRange([0], 0, 500, 0)
+    expect(s).toBe(0)
+    expect(e).toBe(0)
+  })
+})
+
+// ── revealScrollTop ──────────────────────────────────────────────────────────
+
+describe("revealScrollTop", () => {
+  // 5 items × 20px
+  const offsets = [0, 20, 40, 60, 80, 100]
+  const heights = [20, 20, 20, 20, 20]
+  const viewportH = 60
+
+  it("이미 보이는 항목 → currentScrollTop 반환", () => {
+    expect(revealScrollTop(offsets, heights, 1, viewportH, 0)).toBe(0)
+  })
+
+  it("아래 항목 (item 4) → 위로 스크롤", () => {
+    // item 4: top=80, bottom=100; scrollTop=0, viewport=[0,60) → 보이지 않음
+    const st = revealScrollTop(offsets, heights, 4, viewportH, 0)
+    expect(st).toBeGreaterThan(0)
+    // 결과: item 4 보여야 함 — st <= 80 and st+60 >= 100
+    expect(st).toBeLessThanOrEqual(80)
+    expect(st + viewportH).toBeGreaterThanOrEqual(100)
+  })
+
+  it("위 항목 (item 0) → 아래로 스크롤", () => {
+    // scrollTop=80, viewport=[80,140) → item 0 (top=0) 보이지 않음
+    const st = revealScrollTop(offsets, heights, 0, viewportH, 80)
+    expect(st).toBeLessThan(80)
+    expect(st).toBeGreaterThanOrEqual(0)
+  })
+
+  it("범위 밖 index → currentScrollTop 반환", () => {
+    expect(revealScrollTop(offsets, heights, -1, viewportH, 40)).toBe(40)
+    expect(revealScrollTop(offsets, heights, 10, viewportH, 40)).toBe(40)
+  })
+})
+
+// ── commentAnchorIndex (review.ts) ──────────────────────────────────────────
+
+const PATCH = `diff --git a/file.ts b/file.ts
+index 0000000..1111111 100644
+--- a/file.ts
++++ b/file.ts
+@@ -15,6 +15,8 @@ function f() {
+ const a = 15
+ const b = 16
+-const c = 17
++const c_new = 17
++const d = 18
++const e = 19
+ const x = 20
+`
+
+const rows = parseDiff(PATCH)
+
+function makeComment(
+  side: ReviewComment["side"],
+  fromLine: number | null,
+  toLine: number | null,
+): ReviewComment {
+  return {
+    path: "file.ts",
+    group: "commit",
+    side,
+    fromLine,
+    toLine,
+    snippet: "",
+    text: "test comment",
+    lang: null,
+  }
+}
+
+describe("commentAnchorIndex (review.ts)", () => {
+  it("file comment → -1 (상단)", () => {
+    const c = makeComment("file", null, null)
+    expect(commentAnchorIndex(c, rows)).toBe(-1)
+  })
+
+  it("+ side, toLine=19 → newLine 19 인 add 행", () => {
+    const c = makeComment("+", 17, 19)
+    const idx = commentAnchorIndex(c, rows)
+    expect(idx).toBeGreaterThanOrEqual(0)
+    expect(rows[idx]?.newLine).toBe(19)
+  })
+
+  it("- side, toLine=17 → oldLine 17 인 del 행", () => {
+    const c = makeComment("-", 17, 17)
+    const idx = commentAnchorIndex(c, rows)
+    expect(idx).toBeGreaterThanOrEqual(0)
+    expect(rows[idx]?.oldLine).toBe(17)
+  })
+
+  it("new side (context-only), toLine=20 → newLine 20 인 context 행", () => {
+    const c = makeComment("new", 20, 20)
+    const idx = commentAnchorIndex(c, rows)
+    expect(idx).toBeGreaterThanOrEqual(0)
+    expect(rows[idx]?.newLine).toBe(20)
+  })
+})
+
+describe("commentAnchorRowId (review.ts)", () => {
+  it("file comment → null", () => {
+    expect(commentAnchorRowId(makeComment("file", null, null), rows)).toBeNull()
+  })
+
+  it("+ side toLine=19 → 행의 id 반환", () => {
+    const id = commentAnchorRowId(makeComment("+", 17, 19), rows)
+    expect(typeof id).toBe("string")
+    expect(id).not.toBeNull()
+    // 해당 행의 newLine 이 19 여야 한다
+    const row = rows.find((r) => r.id === id)
+    expect(row?.newLine).toBe(19)
+  })
+
+  it("- side toLine=17 → 행의 id 반환", () => {
+    const id = commentAnchorRowId(makeComment("-", 17, 17), rows)
+    const row = rows.find((r) => r.id === id)
+    expect(row?.oldLine).toBe(17)
+  })
+})
+
+describe("selectionLastRowId (composer 위치)", () => {
+  it("위로 끌어 고른 범위도 화면에서 아래쪽 줄 밑에 composer 를 단다", () => {
+    const code = rows.filter((r) => r.kind === "context" || r.kind === "add" || r.kind === "del")
+    const top = code[1]!
+    const bottom = code[4]!
+    expect(selectionLastRowId({ anchor: bottom.id, focus: top.id }, rows)).toBe(bottom.id)
+    expect(selectionLastRowId({ anchor: top.id, focus: bottom.id }, rows)).toBe(bottom.id)
+  })
+})

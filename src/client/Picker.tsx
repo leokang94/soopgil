@@ -1,5 +1,6 @@
-// 브랜치 선택 오버레이 — gg의 TUI picker를 웹 UI로 포팅
-// ↑↓/Ctrl+P·N=이동, Space·클릭=토글, Enter=적용, Esc=취소, Ctrl+A=초기화, 그 외 입력은 fuzzy filter
+// 브랜치 선택 오버레이 — GUI 팝오버 (헤더·필터·세그먼트·목록·푸터)
+// 커서 의미: 0=All, 1=Focus, 2+=filteredItems() 인덱스 (기존과 동일)
+// ↑↓/Ctrl+P·N=이동, Space·클릭=토글, Enter=적용, Esc=취소, Ctrl+A=초기화
 
 import { For, Show } from "solid-js"
 import type { PickerState } from "../shared/picker.ts"
@@ -73,68 +74,69 @@ export function Picker(props: PickerProps) {
     }
   }
 
+  // filteredItems() 절대 인덱스를 유지한 채 로컬/리모트로 분리 — cursor = 2 + idx 매핑 보존
+  const localItems = () =>
+    items()
+      .map((item, idx) => ({ item, idx }))
+      .filter(({ item }) => item.isLocal)
+  const remoteItems = () =>
+    items()
+      .map((item, idx) => ({ item, idx }))
+      .filter(({ item }) => !item.isLocal)
+
   return (
     <dialog
       open
-      style={{
-        position: "fixed",
-        inset: 0,
-        margin: 0,
-        padding: 0,
-        background: "rgba(0,0,0,0.6)",
-        width: "100vw",
-        height: "100vh",
-        "max-width": "unset",
-        "max-height": "unset",
-        border: "none",
-        display: "flex",
-        "align-items": "center",
-        "justify-content": "center",
-        "z-index": "100",
-      }}
+      class="picker-scrim"
       onKeyDown={(e) => e.stopPropagation()}
       onClick={(e) => {
         if (e.target === e.currentTarget) props.onClose()
       }}
     >
-      <div
-        style={{
-          background: "#1c2128",
-          border: "1px solid #444c56",
-          "border-radius": "8px",
-          padding: "16px",
-          "min-width": "380px",
-          "max-width": "520px",
-          "max-height": "80vh",
-          display: "flex",
-          "flex-direction": "column",
-          gap: "8px",
-        }}
-      >
-        {/* 제목 + 필터 */}
-        <div
-          style={{
-            color: "#8be9fd",
-            "font-weight": "700",
-            "font-size": "14px",
-            "margin-bottom": "4px",
-          }}
-        >
-          Branch Picker
+      <div class="picker-panel elevated pop-in">
+        {/* 헤더: 제목 + 닫기 버튼 */}
+        <div class="picker-header">
+          <span class="picker-title">Branches</span>
+          <button
+            type="button"
+            class="btn btn-quiet picker-close-btn"
+            aria-label="Close branch picker"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={props.onClose}
+          >
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 12 12"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <line x1="1.5" y1="1.5" x2="10.5" y2="10.5" />
+              <line x1="10.5" y1="1.5" x2="1.5" y2="10.5" />
+            </svg>
+          </button>
         </div>
-        <div
-          style={{
-            display: "flex",
-            "align-items": "center",
-            gap: "6px",
-            "font-family": "monospace",
-            "font-size": "13px",
-            color: "#8b949e",
-            "border-bottom": "1px solid #30363d",
-            "padding-bottom": "6px",
-          }}
-        >
-          <span>/</span>
+
+        {/* 필터 — .field 래퍼 + 돋보기 아이콘 + input */}
+        <div class="picker-filter field">
+          <svg
+            class="picker-filter-icon"
+            width="14"
+            height="14"
+            viewBox="0 0 14 14"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <circle cx="6" cy="6" r="3.75" />
+            <line x1="9" y1="9" x2="12" y2="12" />
+          </svg>
           <input
             ref={(el) => queueMicrotask(() => el.focus())}
             value={p().query}
@@ -144,83 +146,106 @@ export function Picker(props: PickerProps) {
             onKeyDown={handleKeyDown}
             spellcheck={false}
             autocomplete="off"
-            aria-label="브랜치 필터"
-            style={{
-              flex: "1",
-              background: "transparent",
-              border: "none",
-              outline: "none",
-              color: "#c9d1d9",
-              font: "inherit",
-            }}
+            placeholder="Filter branches"
+            aria-label="Filter branches"
+            class="picker-filter-input"
           />
         </div>
 
-        {/* 목록 */}
-        <div
-          style={{
-            "overflow-y": "auto",
-            "max-height": "50vh",
-            display: "flex",
-            "flex-direction": "column",
-            gap: "2px",
-          }}
-        >
-          {/* All 퀵 로우 */}
-          <PickerRow
-            label="✦ All  (@all)"
-            checked={isAll()}
-            selected={p().cursor === 0}
-            isQuick
+        {/* 빠른 선택 세그먼트 컨트롤 — cursor=0/1 일 때 accent 아웃라인으로 키보드 포커스 표시 */}
+        <div class="picker-quick">
+          <button
+            type="button"
+            class={`picker-quick-btn${isAll() ? " picker-quick-active" : ""}${p().cursor === 0 ? " picker-quick-cursor" : ""}`}
+            aria-pressed={isAll() ? "true" : "false"}
+            title="@all — show all branches"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => toggleAt(0)}
-          />
-          {/* Focus 퀵 로우 */}
-          <PickerRow
-            label="✦ Focus  (@main, @current)"
-            checked={isFocus()}
-            selected={p().cursor === 1}
-            isQuick
+          >
+            All
+          </button>
+          <button
+            type="button"
+            class={`picker-quick-btn${isFocus() ? " picker-quick-active" : ""}${p().cursor === 1 ? " picker-quick-cursor" : ""}`}
+            aria-pressed={isFocus() ? "true" : "false"}
+            title="@main + @current"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => toggleAt(1)}
-          />
-          {/* 일반 항목 */}
+          >
+            Focus
+          </button>
+        </div>
+
+        {/* 목록 — Local/Remote 그룹 헤더 */}
+        <div class="picker-list" role="listbox" aria-multiselectable="true" aria-label="Branches">
           <Show when={p().items.length === 0}>
-            <span style={{ color: "#6e7681", "font-size": "12px", padding: "4px 8px" }}>
-              Loading…
-            </span>
+            <span class="picker-hint">Loading…</span>
           </Show>
           <Show when={p().items.length > 0 && items().length === 0 && p().query !== ""}>
-            <span style={{ color: "#6e7681", "font-size": "12px", padding: "4px 8px" }}>
-              일치하는 브랜치 없음
-            </span>
+            <span class="picker-hint">No matching branches</span>
           </Show>
-          <For each={items()}>
-            {(item, idx) => (
-              <PickerRow
-                label={item.displayName}
-                checked={p().selected.has(item.name)}
-                selected={p().cursor === 2 + idx()}
-                isLocal={item.isLocal}
-                onClick={() => toggleAt(2 + idx())}
-              />
-            )}
-          </For>
+
+          <Show when={localItems().length > 0}>
+            <div class="picker-group-header" aria-hidden="true">
+              Local
+            </div>
+            <For each={localItems()}>
+              {({ item, idx }) => (
+                <PickerRow
+                  label={item.displayName}
+                  checked={p().selected.has(item.name)}
+                  selected={p().cursor === 2 + idx}
+                  onClick={() => toggleAt(2 + idx)}
+                />
+              )}
+            </For>
+          </Show>
+
+          <Show when={remoteItems().length > 0}>
+            <div class="picker-group-header" aria-hidden="true">
+              Remote
+            </div>
+            <For each={remoteItems()}>
+              {({ item, idx }) => (
+                <PickerRow
+                  label={item.displayName}
+                  checked={p().selected.has(item.name)}
+                  selected={p().cursor === 2 + idx}
+                  onClick={() => toggleAt(2 + idx)}
+                />
+              )}
+            </For>
+          </Show>
         </div>
 
-        {/* 하단 힌트 */}
-        <div
-          style={{
-            "border-top": "1px solid #30363d",
-            "padding-top": "6px",
-            "font-size": "11px",
-            color: "#6e7681",
-            display: "flex",
-            "justify-content": "space-between",
-          }}
-        >
-          <span>
-            <Show when={p().pickOrder.length > 0}>{`${p().pickOrder.length}개 선택됨 · `}</Show>
+        {/* 푸터: 선택 카운트 + 단축키 힌트 + Cancel/Apply */}
+        <div class="picker-footer">
+          <span class="picker-count num">
+            <Show when={p().pickOrder.length > 0}>{p().pickOrder.length} selected</Show>
           </span>
-          <span>Space:토글 · Enter:적용 · Ctrl+A:초기화 · Esc:취소</span>
+          <span class="picker-footer-right">
+            <span class="picker-kbd-hints">
+              <kbd>Space</kbd> toggle
+              <kbd>↵</kbd> apply
+              <kbd>Esc</kbd> cancel
+            </span>
+            <button
+              type="button"
+              class="btn"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={props.onClose}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              class="btn btn-primary"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => props.onApply(p().pickOrder)}
+            >
+              Apply
+            </button>
+          </span>
         </div>
       </div>
     </dialog>
@@ -231,8 +256,6 @@ function PickerRow(props: {
   label: string
   checked: boolean
   selected: boolean
-  isQuick?: boolean
-  isLocal?: boolean
   onClick: () => void
 }) {
   return (
@@ -245,37 +268,11 @@ function PickerRow(props: {
       tabindex={-1}
       onMouseDown={(e) => e.preventDefault()}
       onClick={props.onClick}
-      style={{
-        display: "flex",
-        "align-items": "center",
-        gap: "8px",
-        padding: "3px 8px",
-        "border-radius": "4px",
-        "background-color": props.selected ? "#2d333b" : "transparent",
-        "font-size": "13px",
-        "font-family": "monospace",
-        "white-space": "nowrap",
-        cursor: "pointer",
-      }}
+      class={props.selected ? "picker-row picker-row-selected" : "picker-row"}
     >
-      <span style={{ color: "#6e7681", width: "14px", "flex-shrink": "0" }}>
-        {props.selected ? "▸" : " "}
-      </span>
-      <span
-        style={{
-          color: props.checked ? "#50fa7b" : "#6e7681",
-          "flex-shrink": "0",
-        }}
-      >
-        {props.checked ? "[x]" : "[ ]"}
-      </span>
-      <span
-        style={{
-          color: props.isQuick ? "#8be9fd" : props.isLocal ? "#79c0ff" : "#8b949e",
-        }}
-      >
-        {props.label}
-      </span>
+      {/* 그린 체크박스 — data-checked 속성으로 CSS 가 상태 표시 */}
+      <span class="picker-checkbox" data-checked={props.checked ? "true" : "false"} />
+      <span class="picker-row-label mono">{props.label}</span>
     </div>
   )
 }

@@ -165,3 +165,42 @@ export function reviewMessage(
     "\n\n",
   )
 }
+
+/**
+ * comment 가 걸린 마지막 행의 index (unified rows 기준).
+ * side "+" / "new" → toLine 이 newLine 인 행, "-" → oldLine 인 행, "file" → -1 (상단).
+ */
+export function commentAnchorIndex(comment: ReviewComment, rows: readonly DiffRow[]): number {
+  if (comment.side === "file") return -1
+  const line = comment.toLine
+  if (line === null) return -1
+  if (comment.side === "-") {
+    return rows.findIndex((r) => r.oldLine === line && isCode(r))
+  }
+  return rows.findIndex((r) => r.newLine === line && isCode(r))
+}
+
+/**
+ * comment 가 걸린 마지막 행의 id (unified rows 기준).
+ * "file" → null (상단 처리는 호출부에서).
+ */
+export function commentAnchorRowId(
+  comment: ReviewComment,
+  rows: readonly DiffRow[],
+): string | null {
+  const idx = commentAnchorIndex(comment, rows)
+  if (idx < 0) return null
+  return rows[idx]?.id ?? null
+}
+
+/**
+ * 선택 범위에서 화면 순서로 마지막에 있는 행의 id.
+ * sel.focus 가 마지막일 수도 있고 sel.anchor 가 마지막일 수도 있다.
+ */
+export function selectionLastRowId(sel: Selection, rows: readonly DiffRow[]): string | null {
+  const anchorIdx = rows.findIndex((r) => r.id === sel.anchor && isCode(r))
+  const focusIdx = rows.findIndex((r) => r.id === sel.focus && isCode(r))
+  if (anchorIdx < 0 && focusIdx < 0) return null
+  const lastIdx = Math.max(anchorIdx, focusIdx)
+  return rows[lastIdx]?.id ?? null
+}

@@ -1,4 +1,4 @@
-// diff 행 모델 — client 와 highlight worker 가 함께 쓰므로 DOM·Bun API 없이 순수하게 둔다.
+// diff 행 모델 — client 와 test 가 함께 쓰므로 DOM·Bun API 없이 순수하게 둔다.
 // my-git-changes 의 diff.js·search.js 포트
 
 export type RowKind = "hunk" | "context" | "add" | "del" | "meta" | "truncated" | "expand"
@@ -6,9 +6,6 @@ export type RowKind = "hunk" | "context" | "add" | "del" | "meta" | "truncated" 
 export interface DiffPart {
   readonly text: string
   readonly changed: boolean
-  // syntax 색 (mergeParts 이후)
-  readonly color?: string
-  readonly fontStyle?: number
   // 검색 하이라이트 (markMatches 이후)
   readonly match?: boolean
   readonly current?: boolean
@@ -27,13 +24,7 @@ export interface DiffRow {
   readonly parts: readonly DiffPart[]
 }
 
-export interface SyntaxToken {
-  readonly text: string
-  readonly color?: string
-  readonly fontStyle?: number
-}
-
-// Shiki language id — worker 가 필요한 grammar 만 불러온다
+// review 메시지의 code fence 언어 표기 — 색칠은 Geist Mono Highlight 글꼴이 언어와 무관하게 한다
 const EXTENSIONS: Record<string, string> = {
   ts: "typescript",
   mts: "typescript",
@@ -472,52 +463,6 @@ export function splitRows(rows: readonly DiffRow[]): SplitRow[] {
     }
   }
   return out
-}
-
-// ── syntax 병합 ──────────────────────────────────────────────────────────────
-
-// inline 변경 경계와 Shiki 토큰 경계를 합친다. 오프셋은 UTF-16 길이 기준이고 원문 글자는 잃지 않는다
-export function mergeParts(
-  parts: readonly DiffPart[],
-  syntax: readonly SyntaxToken[] | null | undefined,
-): DiffPart[] {
-  if (!syntax || syntax.length === 0) return parts.map(({ text, changed }) => ({ text, changed }))
-  const result: MutablePart[] = []
-  let partIndex = 0
-  let tokenIndex = 0
-  let partOffset = 0
-  let tokenOffset = 0
-  while (partIndex < parts.length) {
-    const part = parts[partIndex]!
-    if (partOffset >= part.text.length) {
-      partIndex++
-      partOffset = 0
-      continue
-    }
-    while (tokenIndex < syntax.length && tokenOffset >= syntax[tokenIndex]!.text.length) {
-      tokenIndex++
-      tokenOffset = 0
-    }
-    const token = syntax[tokenIndex]
-    const length = token
-      ? Math.min(part.text.length - partOffset, token.text.length - tokenOffset)
-      : part.text.length - partOffset
-    const text = part.text.slice(partOffset, partOffset + length)
-    const color = token?.color
-    const fontStyle = token?.fontStyle ?? 0
-    const previous = result[result.length - 1]
-    if (
-      previous &&
-      previous.changed === part.changed &&
-      previous.color === color &&
-      previous.fontStyle === fontStyle
-    ) {
-      previous.text += text
-    } else result.push({ text, changed: part.changed, color, fontStyle })
-    partOffset += length
-    if (token) tokenOffset += length
-  }
-  return result
 }
 
 // ── 검색 ─────────────────────────────────────────────────────────────────────

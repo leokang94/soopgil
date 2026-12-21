@@ -1,0 +1,184 @@
+/* FileList 전용 스타일 — 테마 토큰만. hex·rgb 없음.
+   파일 행 규칙은 changes.css 에서 이곳으로 옮겼다. */
+
+/* ── 파일 행 ── */
+.cv-file {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  /* Tree 모드에서 --fl-indent(inline style)로 왼쪽 들여쓰기를 조정한다 */
+  padding: 2px var(--sp-2) 2px calc(var(--sp-2) + var(--fl-indent, 0px));
+  cursor: pointer;
+  min-height: 22px;
+  white-space: nowrap;
+}
+.cv-file:hover {
+  background: var(--surface);
+}
+.cv-file.active {
+  background: var(--surface-2);
+}
+/* graph 행과 같은 규칙 — 키 입력이 이 pane 에 있을 때만 커서 테두리를 그린다 */
+.cv:focus-within .cv-file.active {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+/* 상태 문자: mono, 의미론적 색 — 색만으로 의미를 전달하지 않는다 */
+.cv-file .st {
+  width: 12px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  font-weight: 700;
+  flex: none;
+}
+.st-A,
+.st-\? {
+  color: var(--add);
+}
+.st-D,
+.st-U {
+  color: var(--del);
+}
+.st-M,
+.st-T {
+  color: var(--warn);
+}
+.st-R,
+.st-C {
+  /* rename: lane-2(울트라마린) — add·del·warn 과 겹치지 않게 */
+  color: var(--lane-2);
+}
+
+/* 경로: 디렉토리는 muted, basename 은 fg.
+   RTL + bidi-override 조합으로 왼쪽부터 클립하되 문자 순서 역전 없음.
+   basename 은 별도 span 이므로 항상 온전히 보인다. */
+.cv-file .name {
+  flex: 1;
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  overflow: hidden;
+}
+.cv-file .name .dir {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  /* RTL 로 overflow 가 왼쪽에서 clip 되어 경로의 뒷부분이 보인다 */
+  direction: rtl;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-file .name .dir-inner {
+  /* bidi-override 로 LTR 문자 순서를 유지 — RTL container 에서 역순 렌더링 방지 */
+  direction: ltr;
+  unicode-bidi: bidi-override;
+}
+.cv-file .name .base {
+  flex: 0 0 auto;
+  color: var(--fg);
+  white-space: nowrap;
+}
+
+/* +N/−N 카운트 */
+.cv-file .counts {
+  display: flex;
+  gap: 3px;
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  font-variant-numeric: tabular-nums;
+}
+.add-n {
+  color: var(--add);
+}
+.del-n {
+  color: var(--del);
+}
+
+/* hover 시 보이는 작업 버튼 */
+.cv-file .acts {
+  display: none;
+  gap: var(--sp-1);
+  flex: none;
+}
+.cv-file:hover .acts,
+.cv-file.active .acts {
+  display: flex;
+}
+
+.cv-empty {
+  padding: var(--sp-4);
+  color: var(--faint);
+  font-size: var(--fs-1);
+}
+
+/* ── 그룹 헤더 (토글 포함) ── */
+/* cv-group 과 같은 기본 레이아웃에 spacer + toggle 을 추가한다 */
+.fl-group {
+  padding: var(--sp-1) var(--sp-2) 2px;
+  font-size: var(--fs-1);
+  font-weight: 600;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+.fl-label {
+  /* 색·굵기는 .fl-group 에서 상속 */
+}
+.fl-spacer {
+  flex: 1;
+}
+/* Flat/Tree 토글: 두 버튼이 붙어 세그먼트 컨트롤처럼 보인다 */
+.fl-toggle {
+  display: flex;
+  gap: 0;
+}
+.fl-toggle .btn {
+  border-radius: 0;
+}
+.fl-toggle .btn:first-child {
+  border-radius: var(--r-1) 0 0 var(--r-1);
+}
+.fl-toggle .btn:last-child {
+  border-radius: 0 var(--r-1) var(--r-1) 0;
+  border-left-width: 0;
+}
+
+/* ── Tree 모드: 디렉토리 행 ── */
+.fl-dir {
+  /* button reset — 행처럼 보이게 */
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  width: 100%;
+  /* --fl-indent 는 inline style 로 넘겨준다 */
+  padding: 2px var(--sp-2) 2px calc(var(--sp-2) + var(--fl-indent, 0px));
+  min-height: 22px;
+  cursor: pointer;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-2);
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  text-align: left;
+  white-space: nowrap;
+}
+.fl-dir:hover {
+  background: var(--surface);
+}
+.fl-chevron {
+  flex: none;
+  width: 12px;
+  font-size: 10px;
+  color: var(--faint);
+}
+.fl-dirname {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
