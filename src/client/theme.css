@@ -11,7 +11,7 @@
 /* 글꼴 안의 lexer 가 문맥을 보고 색 glyph 를 고른다 — tokenizer·worker 없이 diff 를 칠한다 (OFL + MIT, fonts/ 참조) */
 @font-face {
   font-family: "Geist Mono Highlight";
-  src: url("./fonts/GeistMonoHighlight.woff2") format("woff2");
+  src: url("./fonts/geist-mono-highlight.woff2") format("woff2");
   font-display: swap;
 }
 

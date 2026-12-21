@@ -11,9 +11,9 @@ import type { SearchScope } from "../shared/search.ts"
 import { copyValue, matchesCommit, nextScope, scopeLabel, stepMatch } from "../shared/search.ts"
 import { viewLabel } from "../shared/selection.ts"
 import { fetchSnapshot, putSelection, runFetch } from "./api.ts"
-import { ChangesView } from "./changes/ChangesView.tsx"
-import { GraphList } from "./GraphList.tsx"
-import { Picker } from "./Picker.tsx"
+import { Picker } from "./branch-picker.tsx"
+import { ChangesView } from "./changes/changes-view.tsx"
+import { GraphList } from "./graph-list.tsx"
 import "./app.css"
 
 // ── URL 파싱 ─────────────────────────────────────────────────────────────────

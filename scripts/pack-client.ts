@@ -1,4 +1,4 @@
-// Vite 빌드 결과물을 _static.ts 로 패킹한다.
+// Vite 빌드 결과물을 static-files.ts 로 패킹한다.
 // `import x from "..." with { type: "file" }` 패턴을 생성해
 // bun build --compile 이 파일을 바이너리에 내장하도록 한다.
 
@@ -6,7 +6,7 @@ import { readdir } from "node:fs/promises"
 import { join, relative } from "node:path"
 
 const clientDir = join(import.meta.dir, "../dist/client")
-const outputPath = join(import.meta.dir, "../src/server/_static.ts")
+const outputPath = join(import.meta.dir, "../src/server/static-files.ts")
 
 async function collectFiles(dir: string, base: string): Promise<string[]> {
   const entries = await readdir(dir, { withFileTypes: true })
@@ -40,7 +40,7 @@ async function main() {
   // 각 파일을 고유한 변수명(_f0, _f1, ...)으로 임포트한다
   for (let i = 0; i < files.length; i++) {
     const f = (files[i] ?? "").replace(/\\/g, "/")
-    // src/server/_static.ts → dist/client/ 의 상대 경로
+    // src/server/static-files.ts → dist/client/ 의 상대 경로
     const relPath = `../../dist/client/${f}`
     lines.push(`import _f${i} from ${JSON.stringify(relPath)} with { type: "file" }`)
   }
@@ -55,10 +55,10 @@ async function main() {
   lines.push("")
 
   await Bun.write(outputPath, lines.join("\n"))
-  console.log(`_static.ts 생성 완료 (${files.length}개 파일)`)
+  console.log(`static-files.ts 생성 완료 (${files.length}개 파일)`)
 }
 
-// 커밋되는 _static.ts 는 빈 placeholder 여야 한다 — 생성본이 커밋되면 dist/ 가 없는
+// 커밋되는 static-files.ts 는 빈 placeholder 여야 한다 — 생성본이 커밋되면 dist/ 가 없는
 // clean checkout(CI 포함)에서 tsc·bun test 가 import 를 해석하지 못해 깨진다.
 // 그래서 build 는 compile 직후 `--reset` 으로 placeholder 를 되돌린다.
 const PLACEHOLDER = `// 자동 생성 — scripts/pack-client.ts 가 build 중에만 채우고 끝나면 이 placeholder 로 되돌린다.

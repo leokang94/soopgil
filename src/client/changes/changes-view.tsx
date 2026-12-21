@@ -47,8 +47,8 @@ import {
   stagePaths,
   unstagePaths,
 } from "../api.ts"
-import { DiffView, type HunkAction, type InlineComment } from "./DiffView.tsx"
-import { type FileGroup, FileList, type FilesMode } from "./FileList.tsx"
+import { DiffView, type HunkAction, type InlineComment } from "./diff-view.tsx"
+import { type FileGroup, FileList, type FilesMode } from "./file-list.tsx"
 import "./changes.css"
 
 const MODE_KEY = "soopgil.diffMode"

@@ -49,3 +49,4 @@ A plugin is `{ name, reviewTargets?: ReviewTargetProvider }`. A provider lists t
 - No defensive code for states that cannot happen. Fix root causes.
 - Every behavior change gets a `bun test` case at the level where the bug would show.
 - `bun run check` (Biome + `tsc`) and `bun test` must pass before every commit.
+- File and directory names are kebab-case (`diff-view.tsx`, `graph-list.tsx`, `geist-mono-highlight.woff2`). The only exceptions are conventional root files that tools look up by name (`README.md`, `AGENTS.md`, `DESIGN.md`, `LICENSE`). Biome `useFilenamingConvention` enforces this for code files.
