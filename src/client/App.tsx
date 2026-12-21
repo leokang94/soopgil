@@ -178,26 +178,54 @@ export function App() {
       setLoading(true)
       void loadSnapshot().finally(() => setLoading(false))
 
-      const es = new EventSource(`/api/watch?root=${encodeURIComponent(root)}`)
       let debounce: number | undefined
-
-      es.onmessage = (ev) => {
-        try {
-          const data = JSON.parse(ev.data as string) as { type: string }
-          if (data.type === "refs" || data.type === "workdir") {
-            clearTimeout(debounce)
-            debounce = window.setTimeout(async () => {
-              const count = snapshot()?.commits.filter((c) => c.hash !== UNCOMMITTED).length ?? 0
-              await loadSnapshot({ limit: count || undefined })
-              setRefreshTick((n) => n + 1)
-            }, 200)
-          }
-        } catch {}
+      const refresh = () => {
+        clearTimeout(debounce)
+        debounce = window.setTimeout(async () => {
+          const count = snapshot()?.commits.filter((c) => c.hash !== UNCOMMITTED).length ?? 0
+          await loadSnapshot({ limit: count || undefined })
+          setRefreshTick((n) => n + 1)
+        }, 200)
       }
 
+      // 브라우저는 host 당 HTTP/1.1 연결을 6개까지만 열고 SSE 는 그중 하나를 계속 잡는다.
+      // 숨은 탭이나 떠난 페이지(bfcache)까지 붙들고 있으면 soopgil 탭 몇 개만으로 다른 API 요청이
+      // 연결 대기열에서 멈춘다. 그래서 보이는 페이지만 구독하고, 다시 보이면 그 사이 변경을 한 번 읽는다.
+      let es: EventSource | null = null
+      const connect = () => {
+        if (es) return
+        es = new EventSource(`/api/watch?root=${encodeURIComponent(root)}`)
+        es.onmessage = (ev) => {
+          try {
+            const data = JSON.parse(ev.data as string) as { type: string }
+            if (data.type === "refs" || data.type === "workdir") refresh()
+          } catch {}
+        }
+      }
+      const disconnect = () => {
+        es?.close()
+        es = null
+      }
+      const onVisibility = () => {
+        if (document.visibilityState !== "visible") return disconnect()
+        connect()
+        refresh()
+      }
+      const onPageShow = (e: PageTransitionEvent) => {
+        if (e.persisted) onVisibility()
+      }
+
+      if (document.visibilityState === "visible") connect()
+      document.addEventListener("visibilitychange", onVisibility)
+      window.addEventListener("pagehide", disconnect)
+      window.addEventListener("pageshow", onPageShow)
+
       onCleanup(() => {
-        es.close()
+        disconnect()
         clearTimeout(debounce)
+        document.removeEventListener("visibilitychange", onVisibility)
+        window.removeEventListener("pagehide", disconnect)
+        window.removeEventListener("pageshow", onPageShow)
       })
     },
   )
