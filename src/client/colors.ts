@@ -1,17 +1,8 @@
-// 그래프 레인 색상 팔레트 — 8가지 뚜렷한 색, 어두운 배경에서 가독성 최우선
-export const LANE_COLORS = [
-  "#f7c948", // 0 황금
-  "#7ec8e3", // 1 하늘
-  "#f4845f", // 2 주황
-  "#7bba7b", // 3 연두
-  "#c778dd", // 4 보라
-  "#e06c75", // 5 빨강
-  "#56b6c2", // 6 청록
-  "#abb2bf", // 7 회색
-] as const
+// 그래프 레인 색상 — CSS 커스텀 프로퍼티로 반환해 테마 전환을 CSS 가 담당하게 한다
+// SVG presentation attribute 는 var() 를 해석 못하므로 호출부에서 style={{ stroke/fill }} 로 쓸 것
 
-/** colorIndex → CSS 색상 문자열; -1이거나 범위 초과 시 기본 회색 반환 */
+/** colorIndex → CSS 커스텀 프로퍼티 문자열; -1이거나 범위 초과 시 var(--faint) 반환 */
 export function laneColor(colorIndex: number): string {
-  if (colorIndex < 0 || colorIndex >= LANE_COLORS.length) return "#abb2bf"
-  return LANE_COLORS[colorIndex] ?? "#abb2bf"
+  if (colorIndex < 0) return "var(--faint)"
+  return `var(--lane-${colorIndex % 8})`
 }

@@ -35,6 +35,18 @@ soopgil status          # open working tree changes
 
 One server per user; a second `soopgil` invocation reuses the running server. After an upgrade, the first invocation replaces a server left running by the previous version.
 
+## Config
+
+`~/.config/soopgil/config.json` (or `$XDG_CONFIG_HOME/soopgil/config.json`):
+
+| Key       | Type                 | Default                     | Description                                                  |
+| --------- | -------------------- | --------------------------- | ------------------------------------------------------------ |
+| `plugins` | `string[]`           | `[]`                        | First-party plugin names or absolute paths to plugin modules |
+| `open`    | `string[]`           | `["open"]` / `["xdg-open"]` | Browser-open command                                         |
+| `files`   | `"tree"` \| `"flat"` | `"tree"`                    | Initial file-list display mode in the Changes view           |
+
+Example: `{"plugins": ["herdr"], "files": "flat"}`
+
 ## Development
 
 ```bash

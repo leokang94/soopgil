@@ -11,9 +11,10 @@ import type { SearchScope } from "../shared/search.ts"
 import { copyValue, matchesCommit, nextScope, scopeLabel, stepMatch } from "../shared/search.ts"
 import { viewLabel } from "../shared/selection.ts"
 import { fetchSnapshot, putSelection, runFetch } from "./api.ts"
-import { ChangesView } from "./changes/ChangesView.tsx"
-import { GraphList } from "./GraphList.tsx"
-import { Picker } from "./Picker.tsx"
+import { Picker } from "./branch-picker.tsx"
+import { ChangesView } from "./changes/changes-view.tsx"
+import { GraphList } from "./graph-list.tsx"
+import "./app.css"
 
 // ── URL 파싱 ─────────────────────────────────────────────────────────────────
 
@@ -178,26 +179,54 @@ export function App() {
       setLoading(true)
       void loadSnapshot().finally(() => setLoading(false))
 
-      const es = new EventSource(`/api/watch?root=${encodeURIComponent(root)}`)
       let debounce: number | undefined
-
-      es.onmessage = (ev) => {
-        try {
-          const data = JSON.parse(ev.data as string) as { type: string }
-          if (data.type === "refs" || data.type === "workdir") {
-            clearTimeout(debounce)
-            debounce = window.setTimeout(async () => {
-              const count = snapshot()?.commits.filter((c) => c.hash !== UNCOMMITTED).length ?? 0
-              await loadSnapshot({ limit: count || undefined })
-              setRefreshTick((n) => n + 1)
-            }, 200)
-          }
-        } catch {}
+      const refresh = () => {
+        clearTimeout(debounce)
+        debounce = window.setTimeout(async () => {
+          const count = snapshot()?.commits.filter((c) => c.hash !== UNCOMMITTED).length ?? 0
+          await loadSnapshot({ limit: count || undefined })
+          setRefreshTick((n) => n + 1)
+        }, 200)
       }
 
+      // 브라우저는 host 당 HTTP/1.1 연결을 6개까지만 열고 SSE 는 그중 하나를 계속 잡는다.
+      // 숨은 탭이나 떠난 페이지(bfcache)까지 붙들고 있으면 soopgil 탭 몇 개만으로 다른 API 요청이
+      // 연결 대기열에서 멈춘다. 그래서 보이는 페이지만 구독하고, 다시 보이면 그 사이 변경을 한 번 읽는다.
+      let es: EventSource | null = null
+      const connect = () => {
+        if (es) return
+        es = new EventSource(`/api/watch?root=${encodeURIComponent(root)}`)
+        es.onmessage = (ev) => {
+          try {
+            const data = JSON.parse(ev.data as string) as { type: string }
+            if (data.type === "refs" || data.type === "workdir") refresh()
+          } catch {}
+        }
+      }
+      const disconnect = () => {
+        es?.close()
+        es = null
+      }
+      const onVisibility = () => {
+        if (document.visibilityState !== "visible") return disconnect()
+        connect()
+        refresh()
+      }
+      const onPageShow = (e: PageTransitionEvent) => {
+        if (e.persisted) onVisibility()
+      }
+
+      if (document.visibilityState === "visible") connect()
+      document.addEventListener("visibilitychange", onVisibility)
+      window.addEventListener("pagehide", disconnect)
+      window.addEventListener("pageshow", onPageShow)
+
       onCleanup(() => {
-        es.close()
+        disconnect()
         clearTimeout(debounce)
+        document.removeEventListener("visibilitychange", onVisibility)
+        window.removeEventListener("pagehide", disconnect)
+        window.removeEventListener("pageshow", onPageShow)
       })
     },
   )
@@ -446,71 +475,22 @@ export function App() {
   const branchName = () => snapshot()?.branch ?? "(detached)"
 
   return (
-    <div
-      style={{
-        height: "100vh",
-        display: "flex",
-        "flex-direction": "column",
-        background: "#0d1117",
-        color: "#c9d1d9",
-        "font-family": "system-ui, -apple-system, sans-serif",
-        overflow: "hidden",
-      }}
-    >
+    <div class="app-root">
       {/* 헤더 */}
-      <header
-        style={{
-          display: "flex",
-          "align-items": "center",
-          gap: "12px",
-          padding: "0 12px",
-          height: "36px",
-          background: "#161b22",
-          "border-bottom": "1px solid #21262d",
-          "flex-shrink": "0",
-        }}
-      >
-        <span style={{ color: "#c9d1d9", "font-weight": "600", "font-size": "14px" }}>
-          {repoName()}
-        </span>
-        <span style={{ color: "#388bfd", "font-size": "13px", "font-family": "monospace" }}>
-          {branchName()}
-        </span>
-        <span style={{ color: "#6e7681", "font-size": "12px" }}>{selLabel()}</span>
-        <div style={{ flex: "1" }} />
+      <header class="app-header">
+        <span class="app-header-repo">{repoName()}</span>
+        <span class="app-header-branch mono">{branchName()}</span>
+        <span class="app-header-sel">{selLabel()}</span>
+        <div class="app-header-spacer" />
         <Show when={loading()}>
-          <span style={{ color: "#6e7681", "font-size": "12px" }}>Loading…</span>
+          <span class="app-header-loading">Loading…</span>
         </Show>
         <Show when={fixedTarget}>
-          <button
-            type="button"
-            style={{
-              padding: "2px 10px",
-              background: "transparent",
-              border: "1px solid #30363d",
-              "border-radius": "4px",
-              color: "#8b949e",
-              "font-size": "12px",
-              cursor: "pointer",
-            }}
-            onClick={() => setShowGraph(!showGraph())}
-          >
+          <button type="button" class="btn" onClick={() => setShowGraph(!showGraph())}>
             {showGraph() ? "Hide graph" : "Graph"}
           </button>
         </Show>
-        <button
-          type="button"
-          style={{
-            padding: "2px 10px",
-            background: "transparent",
-            border: "1px solid #30363d",
-            "border-radius": "4px",
-            color: "#8b949e",
-            "font-size": "12px",
-            cursor: "pointer",
-          }}
-          onClick={openPickerOverlay}
-        >
+        <button type="button" class="btn" onClick={openPickerOverlay}>
           Branches
         </button>
       </header>
@@ -518,22 +498,12 @@ export function App() {
       {/* 에러 배너 */}
       <Show when={error()}>
         {(e) => (
-          <div
-            style={{
-              background: "#2d1414",
-              color: "#f85149",
-              padding: "6px 12px",
-              "font-size": "13px",
-              "flex-shrink": "0",
-              display: "flex",
-              "align-items": "center",
-              gap: "8px",
-            }}
-          >
+          <div class="app-error">
             <span>⚠ {e()}</span>
             <button
               type="button"
-              style={{ background: "none", border: "none", color: "#f85149", cursor: "pointer" }}
+              class="btn btn-quiet"
+              aria-label="에러 닫기"
               onClick={() => setError(null)}
             >
               ✕
@@ -544,19 +514,8 @@ export function App() {
 
       {/* 검색 바 */}
       <Show when={searchOpen() || searchQuery()}>
-        <div
-          style={{
-            display: "flex",
-            "align-items": "center",
-            gap: "8px",
-            padding: "4px 12px",
-            background: "#161b22",
-            "border-bottom": "1px solid #21262d",
-            "flex-shrink": "0",
-            "font-size": "13px",
-          }}
-        >
-          <span style={{ color: "#6e7681" }}>/</span>
+        <div class="app-search">
+          <span class="app-search-slash">/</span>
           <Show when={searchOpen()}>
             <input
               ref={searchInputRef}
@@ -564,60 +523,38 @@ export function App() {
               value={searchInput()}
               onInput={(e) => setSearchInput(e.currentTarget.value)}
               placeholder="검색..."
-              style={{
-                background: "transparent",
-                border: "none",
-                outline: "none",
-                color: "#c9d1d9",
-                "font-size": "13px",
-                "font-family": "monospace",
-                width: "200px",
-              }}
+              class="app-search-input"
             />
           </Show>
           <Show when={!searchOpen() && searchQuery()}>
-            <span style={{ color: "#c9d1d9", "font-family": "monospace" }}>{searchQuery()}</span>
+            <span class="app-search-query">{searchQuery()}</span>
           </Show>
-          <span
-            style={{
-              padding: "0 6px",
-              background: "#21262d",
-              "border-radius": "3px",
-              color: "#8b949e",
-              "font-size": "11px",
-            }}
-          >
-            {scopeLabel(searchScope())}
-          </span>
+          <span class="app-search-pill">{scopeLabel(searchScope())}</span>
           <Show when={searchQuery() && searchMatches().length > 0}>
-            <span style={{ color: "#6e7681", "font-size": "12px" }}>
+            <span class="num app-search-count">
               {searchMatchIdx() + 1}/{searchMatches().length}
             </span>
           </Show>
           <Show when={searchQuery() && searchMatches().length === 0}>
-            <span style={{ color: "#f85149", "font-size": "12px" }}>매치 없음</span>
+            <span class="app-search-nomatch">매치 없음</span>
           </Show>
         </div>
       </Show>
 
       {/* 본문: 그래프 | Changes */}
-      <div style={{ display: "flex", flex: "1", overflow: "hidden" }}>
+      <div class="app-body">
         <Show when={showGraph()}>
           <div
-            style={{
-              flex: paneOpen() ? "0 0 38%" : "1",
-              "min-width": "0",
-              overflow: "hidden",
-              "border-right": paneOpen() ? "1px solid #21262d" : "none",
-            }}
+            class={paneOpen() ? "app-graph-pane app-graph-pane-split" : "app-graph-pane"}
+            style={{ flex: paneOpen() ? "0 0 38%" : "1" }}
           >
             <Show when={!root}>
-              <div style={{ padding: "2rem", color: "#6e7681" }}>
+              <div class="app-state-hint">
                 URL에 <code>?root=/path/to/repo</code>를 추가하세요.
               </div>
             </Show>
             <Show when={loading() && !graph()}>
-              <div style={{ padding: "2rem", color: "#6e7681", "font-size": "13px" }}>Loading…</div>
+              <div class="app-state-hint">Loading…</div>
             </Show>
             <Show when={graph()}>
               {(g) => (
@@ -672,26 +609,7 @@ export function App() {
       </Show>
 
       {/* 토스트 */}
-      <Show when={toast()}>
-        {(t) => (
-          <div
-            style={{
-              position: "fixed",
-              bottom: "16px",
-              right: "16px",
-              background: "#1c2128",
-              border: "1px solid #30363d",
-              "border-radius": "6px",
-              padding: "8px 14px",
-              "font-size": "12px",
-              color: "#c9d1d9",
-              "z-index": "200",
-            }}
-          >
-            {t()}
-          </div>
-        )}
-      </Show>
+      <Show when={toast()}>{(t) => <div class="app-toast elevated pop-in">{t()}</div>}</Show>
     </div>
   )
 }

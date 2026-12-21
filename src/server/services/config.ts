@@ -7,11 +7,14 @@ export interface SoopgilConfig {
   readonly plugins: readonly string[]
   // 브라우저 열기 커맨드 (기본: ["open"] on macOS, ["xdg-open"] on Linux)
   readonly open: readonly string[]
+  // 파일 목록 기본 표시 모드
+  readonly files: "tree" | "flat"
 }
 
 const DEFAULT_CONFIG: SoopgilConfig = {
   plugins: [],
   open: process.platform === "darwin" ? ["open"] : ["xdg-open"],
+  files: "tree",
 }
 
 function configPath(): string {
@@ -46,6 +49,8 @@ export const ConfigServiceLive = Layer.effect(
             open: Array.isArray(raw?.open)
               ? (raw.open as unknown[]).filter((p): p is string => typeof p === "string")
               : DEFAULT_CONFIG.open,
+            files:
+              raw?.files === "flat" || raw?.files === "tree" ? raw.files : DEFAULT_CONFIG.files,
           }
         } catch {
           return DEFAULT_CONFIG

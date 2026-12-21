@@ -11,7 +11,8 @@ export default defineConfig({
   },
   server: {
     proxy: {
-      "/api": "http://127.0.0.1:7474",
+      // "/api" 로 두면 prefix 매칭이라 client 모듈 `/api.ts` 까지 API 서버로 넘어간다
+      "/api/": "http://127.0.0.1:7474",
       "/health": "http://127.0.0.1:7474",
     },
   },

@@ -20,7 +20,11 @@
         "noUnusedImports": "warn"
       },
       "style": {
-        "noNonNullAssertion": "off"
+        "noNonNullAssertion": "off",
+        "useFilenamingConvention": {
+          "level": "error",
+          "options": { "filenameCases": ["kebab-case"], "requireAscii": true }
+        }
       }
     }
   },
@@ -32,7 +36,7 @@
     }
   },
   "files": {
-    "includes": ["**", "!**/dist/", "!**/node_modules/", "!**/src/server/_static.ts"]
+    "includes": ["**", "!**/dist/", "!**/node_modules/", "!**/src/server/static-files.ts"]
   },
   "overrides": [
     {

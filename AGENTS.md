@@ -12,7 +12,7 @@ soopgil (숲길, "forest path") is a local, browser-based git graph + changes vi
 
 - Server: `Bun.serve` + Effect v4 (`effect`, `@effect/platform-bun`). Git, Watch, Selection, Agents (review targets), Config and Plugins are Effect services/layers. Errors are tagged.
 - The API contract is defined once with Effect `Schema` in `src/shared/` and imported by both server and client. Requests are JSON. Live updates use Server-Sent Events.
-- Client: SolidJS 2 (`solid-js`, `@solidjs/web`), built with Vite 8 + `@solidjs/vite-plugin`. Effect handles data fetching and error handling. Shiki runs in a web worker for highlighting.
+- Client: SolidJS 2 (`solid-js`, `@solidjs/web`), built with Vite 8 + `@solidjs/vite-plugin`. Effect handles data fetching and error handling. Diff syntax colours come from the Geist Mono Highlight colour font (no tokenizer, no worker).
 - Tooling: Biome (lint + format), `tsc --noEmit` (TypeScript 7), `bun test`, and GitHub Actions CI.
 
 ## Layout
@@ -37,7 +37,7 @@ soopgil (숲길, "forest path") is a local, browser-based git graph + changes vi
 
 ## Config
 
-`$XDG_CONFIG_HOME/soopgil/config.json` (or `~/.config/soopgil/config.json`). Example: `{"plugins": ["herdr", "/abs/path/to/plugin.ts"], "open": ["open"]}`. Each plugin is either a first-party name or a path to a module whose default export is a plugin.
+`$XDG_CONFIG_HOME/soopgil/config.json` (or `~/.config/soopgil/config.json`). Example: `{"plugins": ["herdr", "/abs/path/to/plugin.ts"], "open": ["open"], "files": "tree"}`. Each plugin is either a first-party name or a path to a module whose default export is a plugin. Keys: `plugins` (array of plugin names/paths), `open` (browser open command), `files` (`"tree"` | `"flat"`, default `"tree"` — initial file-list display mode in the Changes view).
 
 ## Plugin API (review targets first; other hook kinds may come later)
 
@@ -49,3 +49,4 @@ A plugin is `{ name, reviewTargets?: ReviewTargetProvider }`. A provider lists t
 - No defensive code for states that cannot happen. Fix root causes.
 - Every behavior change gets a `bun test` case at the level where the bug would show.
 - `bun run check` (Biome + `tsc`) and `bun test` must pass before every commit.
+- File and directory names are kebab-case (`diff-view.tsx`, `graph-list.tsx`, `geist-mono-highlight.woff2`). The only exceptions are conventional root files that tools look up by name (`README.md`, `AGENTS.md`, `DESIGN.md`, `LICENSE`). Biome `useFilenamingConvention` enforces this for code files.

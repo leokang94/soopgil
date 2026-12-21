@@ -1,0 +1,529 @@
+/* App 쉘, 그래프 목록, 피커 스타일 — 토큰은 theme.css 의 변수·클래스만 사용 */
+
+/* ── App 루트 ── */
+
+.app-root {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-sans);
+  overflow: hidden;
+}
+
+/* ── 헤더 ── */
+
+.app-header {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 0 var(--sp-3);
+  height: 40px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.app-header-repo {
+  font-size: var(--fs-3);
+  font-weight: 650;
+}
+
+.app-header-branch {
+  font-family: var(--font-mono);
+  font-size: var(--fs-2);
+  color: var(--fg);
+}
+
+/* blaze 글리프 — accent 색, 오른쪽 여백 */
+.app-header-branch::before {
+  content: "▌";
+  color: var(--accent);
+  margin-right: 3px;
+}
+
+.app-header-sel {
+  color: var(--muted);
+  font-size: var(--fs-1);
+}
+
+.app-header-spacer {
+  flex: 1;
+}
+
+.app-header-loading {
+  color: var(--muted);
+  font-size: var(--fs-1);
+}
+
+/* ── 에러 배너 ── */
+
+.app-error {
+  background: color-mix(in oklch, var(--del) 12%, var(--bg));
+  color: var(--del);
+  padding: var(--sp-1) var(--sp-3);
+  font-size: var(--fs-2);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+/* ── 검색 바 ── */
+
+.app-search {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-3);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.app-search-slash {
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: var(--fs-2);
+}
+
+.app-search-input {
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--fg);
+  font-size: var(--fs-2);
+  font-family: var(--font-mono);
+  width: 200px;
+}
+
+.app-search-query {
+  font-family: var(--font-mono);
+  font-size: var(--fs-2);
+  color: var(--fg);
+}
+
+/* scope 필 */
+.app-search-pill {
+  padding: 0 var(--sp-1);
+  background: var(--surface-2);
+  border-radius: var(--r-1);
+  color: var(--muted);
+  font-size: var(--fs-1);
+  white-space: nowrap;
+}
+
+.app-search-nomatch {
+  color: var(--del);
+  font-size: var(--fs-1);
+}
+
+/* ── 본문 레이아웃 ── */
+
+.app-body {
+  display: flex;
+  flex: 1;
+  overflow: hidden;
+}
+
+.app-graph-pane {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.app-graph-pane-split {
+  border-right: 1px solid var(--border);
+}
+
+/* ── 빈/로딩 상태 ── */
+
+.app-state-hint {
+  padding: var(--sp-6);
+  color: var(--muted);
+  font-size: var(--fs-2);
+}
+
+/* ── 토스트 ── */
+
+.app-toast {
+  position: fixed;
+  bottom: var(--sp-4);
+  right: var(--sp-4);
+  padding: var(--sp-2) 14px;
+  font-size: var(--fs-1);
+  color: var(--fg);
+  z-index: 200;
+}
+
+/* ── 그래프 목록 행 ── */
+
+.gl-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  /* 왼쪽: SVG 레인 앞 여백; 오른쪽: 날짜·해시 오른 여백 */
+  padding: 0 var(--sp-3) 0 var(--sp-3);
+  cursor: pointer;
+  box-sizing: border-box;
+  border-left: 2px solid transparent;
+}
+
+.gl-row:hover {
+  background: var(--surface);
+}
+
+.gl-row-selected {
+  background: var(--surface-2);
+  border-left-color: transparent; /* focus 클래스가 없을 때는 테두리 없음 */
+}
+
+/* 그래프 목록이 포커스를 갖고 있을 때 커서 행 1px inset accent 아웃라인 */
+.gl-focused .gl-row-selected {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.gl-row-match {
+  background: var(--hit);
+}
+
+/* 현재 매치 — hit 색에 warn 을 20% 섞어 더 따뜻하게 강조 */
+.gl-row-current {
+  background: color-mix(in oklch, var(--warn) 20%, var(--hit));
+  outline: 1px solid color-mix(in oklch, var(--warn) 50%, transparent);
+  outline-offset: -1px;
+}
+
+/* ── 행 콘텐츠 ── */
+
+.gl-row-content {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  overflow: hidden;
+  flex: 1;
+  min-width: 0;
+}
+
+.gl-uncommitted-content {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  overflow: hidden;
+  flex: 1;
+  min-width: 0;
+}
+
+.gl-uncommitted-label {
+  color: var(--muted);
+  font-size: var(--fs-2);
+  flex-shrink: 0;
+}
+
+.gl-uncommitted-counts {
+  display: flex;
+  gap: 0.3rem;
+  flex-shrink: 0;
+}
+
+.gl-staged {
+  color: var(--add);
+}
+
+.gl-unstaged {
+  color: var(--warn);
+}
+
+.gl-untracked {
+  color: var(--faint);
+}
+
+.gl-conflicts {
+  color: var(--del);
+}
+
+.gl-subject {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg);
+  font-size: var(--fs-2);
+}
+
+.gl-author {
+  color: var(--muted);
+  font-size: var(--fs-1);
+  flex-shrink: 0;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gl-date {
+  color: var(--faint);
+  font-size: var(--fs-1);
+  flex-shrink: 0;
+  min-width: 52px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.gl-hash {
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  flex-shrink: 0;
+}
+
+.gl-loading-more {
+  text-align: center;
+  padding: var(--sp-2);
+  color: var(--muted);
+  font-size: var(--fs-1);
+}
+
+/* ── Picker 오버레이 ── */
+
+.picker-scrim {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  background: color-mix(in oklch, var(--bg) 60%, transparent);
+  width: 100vw;
+  height: 100vh;
+  max-width: unset;
+  max-height: unset;
+  border: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+}
+
+.picker-panel {
+  padding: var(--sp-4);
+  min-width: 380px;
+  max-width: 520px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+/* 헤더: 제목 + 닫기 버튼 */
+.picker-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.picker-title {
+  font-weight: 700;
+  font-size: var(--fs-3);
+  color: var(--fg);
+}
+
+.picker-close-btn {
+  color: var(--muted);
+  padding: 0 var(--sp-1);
+  min-height: 22px;
+}
+
+/* 필터 — div.field 래퍼 + 돋보기 + input */
+.picker-filter {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  /* .field 의 padding 을 상속; :focus-within 으로 테두리 색 전환 */
+}
+
+.picker-filter.field:focus-within {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.picker-filter-icon {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.picker-filter-input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--fg);
+  font: inherit;
+}
+
+/* All / Focus 세그먼트 컨트롤 */
+.picker-quick {
+  display: flex;
+  gap: 2px;
+  /* surface 배경 위에 surface-2 활성 버튼이 더 밝게 떠 보이도록 */
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-1);
+  padding: 2px;
+}
+
+.picker-quick-btn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 26px;
+  font-size: var(--fs-2);
+  font-weight: 500;
+  color: var(--muted);
+  background: transparent;
+  border: none;
+  border-radius: calc(var(--r-1) - 1px);
+  cursor: pointer;
+  transition:
+    background var(--dur) var(--ease-out),
+    color var(--dur) var(--ease-out);
+}
+
+.picker-quick-btn:hover {
+  color: var(--fg);
+  background: color-mix(in oklch, var(--surface-2) 70%, transparent);
+}
+
+/* 현재 활성 선택 (aria-pressed="true") — surface-2 로 raised 느낌 */
+.picker-quick-active {
+  color: var(--fg);
+  background: var(--surface-2);
+  box-shadow: 0 1px 2px oklch(0.1 0.01 160 / 0.3);
+}
+
+/* 키보드 커서가 이 버튼에 있을 때 1px inset accent 아웃라인 */
+.picker-quick-cursor {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+/* 목록 — 최대 60vh 스크롤 */
+.picker-list {
+  overflow-y: auto;
+  max-height: 60vh;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Local / Remote 그룹 헤더 */
+.picker-group-header {
+  color: var(--faint);
+  font-size: var(--fs-1);
+  font-weight: 500;
+  padding: var(--sp-1) var(--sp-2);
+  letter-spacing: 0.03em;
+}
+
+.picker-hint {
+  color: var(--muted);
+  font-size: var(--fs-1);
+  padding: var(--sp-1) var(--sp-2);
+}
+
+/* ── Picker 행 ── */
+
+.picker-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 0 var(--sp-2);
+  border-radius: var(--r-1);
+  min-height: 28px;
+  font-size: var(--fs-2);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.picker-row:hover {
+  background: var(--surface);
+}
+
+/* 키보드 커서 행: surface-2 배경 + 1px inset accent 아웃라인 */
+.picker-row-selected {
+  background: var(--surface-2);
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+/* 14×14 그린 체크박스 */
+.picker-checkbox {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid var(--border);
+  border-radius: 2px;
+  flex-shrink: 0;
+  position: relative;
+  box-sizing: border-box;
+  vertical-align: middle;
+}
+
+.picker-checkbox[data-checked="true"] {
+  background: var(--fg);
+  border-color: var(--fg);
+}
+
+/* 체크 마크: 오른쪽+아래 테두리로 L 그린 뒤 45° 회전 */
+.picker-checkbox[data-checked="true"]::after {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 1px;
+  width: 4px;
+  height: 7px;
+  border-right: 1.5px solid var(--bg);
+  border-bottom: 1.5px solid var(--bg);
+  transform: rotate(40deg);
+}
+
+.picker-row-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--fg);
+}
+
+/* ── Picker 푸터 ── */
+
+.picker-footer {
+  border-top: 1px solid var(--border);
+  padding-top: var(--sp-2);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+
+.picker-count {
+  font-size: var(--fs-1);
+  color: var(--muted);
+  min-width: 6ch;
+}
+
+.picker-footer-right {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+
+.picker-kbd-hints {
+  display: flex;
+  gap: var(--sp-1);
+  align-items: center;
+  color: var(--faint);
+  font-size: var(--fs-1);
+}

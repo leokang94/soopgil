@@ -1,14 +1,11 @@
 import { Layer, ManagedRuntime } from "effect"
 import { VERSION } from "../shared/version.ts"
-// 빌드 시 pack-client.ts 가 채우는 에셋 맵 — bun build --compile 이 이 파일을 추적해서
-// `with { type: "file" }` 임포트를 바이너리에 내장한다.
-// 비어 있으면 디스크 기반 서빙으로 폴백한다.
-import { staticFiles as bundledFiles } from "./_static.ts"
 import { isAuthenticated, tryTokenExchange, unauthorized } from "./auth.ts"
 import {
   applyRoute,
   blobRoute,
   changesRoute,
+  clientConfigRoute,
   commitRoute,
   diffRoute,
   discardRoute,
@@ -27,6 +24,10 @@ import { PluginsServiceLive } from "./services/plugins.ts"
 import { SelectionServiceLive } from "./services/selection.ts"
 import { SnapshotServiceLive } from "./services/snapshot.ts"
 import { WatchServiceLive } from "./services/watch.ts"
+// 빌드 시 pack-client.ts 가 채우는 에셋 맵 — bun build --compile 이 이 파일을 추적해서
+// `with { type: "file" }` 임포트를 바이너리에 내장한다.
+// 비어 있으면 디스크 기반 서빙으로 폴백한다.
+import { staticFiles as bundledFiles } from "./static-files.ts"
 
 export interface ServerOptions {
   port: number
@@ -145,6 +146,8 @@ export async function startServer(
           return runtime.runPromise(commitRoute(req))
         if (url.pathname === "/api/watch" && req.method === "GET")
           return runtime.runPromise(watchRoute(url))
+        if (url.pathname === "/api/client-config" && req.method === "GET")
+          return runtime.runPromise(clientConfigRoute)
         return new Response("Not found", { status: 404 })
       }
 
