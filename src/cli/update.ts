@@ -32,6 +32,11 @@ export function installKind(main: string, binaryPath: string): InstallKind {
   return binaryPath.includes("/Cellar/soopgil/") ? "brew" : "binary"
 }
 
+/** 이 바이너리를 설치한 Homebrew 의 prefix — PATH 의 brew 가 다른 설치(예: Intel·ARM 이중 설치)일 수 있다 */
+export function brewPrefixOf(binaryPath: string): string {
+  return binaryPath.slice(0, binaryPath.indexOf("/Cellar/soopgil/"))
+}
+
 async function latestVersion(): Promise<string> {
   const res = await fetch(RELEASES_API, {
     headers: { accept: "application/vnd.github+json" },
@@ -51,7 +56,8 @@ export async function runUpdate(): Promise<number> {
     return 0
   }
   console.log(`soopgil ${VERSION} → ${latest}`)
-  const kind = installKind(Bun.main, await realpath(process.execPath))
+  const binaryPath = await realpath(process.execPath)
+  const kind = installKind(Bun.main, binaryPath)
   if (kind === "source") {
     console.log("소스에서 실행 중입니다 — git pull 후 bun run build 하세요")
     return 1
@@ -62,14 +68,25 @@ export async function runUpdate(): Promise<number> {
     )
     return 1
   }
+  const prefix = brewPrefixOf(binaryPath)
+  const brew = `${prefix}/bin/brew`
   // brew upgrade 는 tap 을 하루 단위로만 자동 갱신하므로 방금 나온 release 를 보려면 먼저 update 한다
   for (const cmd of [
-    ["brew", "update", "--quiet"],
-    ["brew", "upgrade", FORMULA],
+    [brew, "update", "--quiet"],
+    [brew, "upgrade", FORMULA],
   ]) {
     const proc = Bun.spawn(cmd, { stdin: "inherit", stdout: "inherit", stderr: "inherit" })
     const code = await proc.exited
     if (code !== 0) return code
+  }
+  // release 는 tap formula 보다 먼저 공개된다 — 그 사이에 돌면 brew 는 옛 version 을 둔 채 0 으로 끝나므로
+  // opt/ 의 현재 설치본 version 으로 실제로 올라갔는지 확인한다
+  const installed = Bun.spawnSync([`${prefix}/opt/soopgil/bin/soopgil`, "--version"])
+    .stdout.toString()
+    .trim()
+  if (installed !== latest) {
+    console.log(`설치본이 아직 ${installed} 입니다 — tap 에 ${latest} 가 올라오면 다시 실행하세요`)
+    return 1
   }
   console.log("실행 중인 soopgil 서버는 다음 실행 때 새 version 으로 바뀝니다")
   return 0

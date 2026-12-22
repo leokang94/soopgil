@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test"
 import { join } from "node:path"
-import { compareVersions, installKind } from "../src/cli/update.ts"
+import { brewPrefixOf, compareVersions, installKind } from "../src/cli/update.ts"
 import { VERSION } from "../src/shared/version.ts"
 
 const CLI = join(import.meta.dir, "../src/cli/index.ts")
@@ -33,6 +33,13 @@ describe("update", () => {
     ).toBe("brew")
     expect(installKind("/$bunfs/root/soopgil", "/usr/local/bin/soopgil")).toBe("binary")
     expect(installKind("/repo/src/cli/index.ts", "/opt/homebrew/bin/bun")).toBe("source")
+  })
+
+  it("brew 명령은 이 바이너리를 설치한 Homebrew prefix 에서 찾는다", () => {
+    expect(brewPrefixOf("/opt/homebrew/Cellar/soopgil/0.1.2/bin/soopgil")).toBe("/opt/homebrew")
+    expect(brewPrefixOf("/home/linuxbrew/.linuxbrew/Cellar/soopgil/0.1.2/bin/soopgil")).toBe(
+      "/home/linuxbrew/.linuxbrew",
+    )
   })
 
   it("최신 release 가 지금 version 이면 아무것도 설치하지 않고 0 으로 끝난다", async () => {
