@@ -109,3 +109,30 @@ export const ClientConfigSchema = Schema.Struct({
   files: Schema.Literals(["tree", "flat"] as const),
 })
 export type ClientConfig = typeof ClientConfigSchema.Type
+
+// ── 설정 메뉴 ──────────────────────────────────────────────────────────────────
+
+// editor: 문자열이면 OS opener 로 여는 URL 템플릿, 배열이면 실행할 명령. {path}{line}{col} 를 채운다
+export const EditorSchema = Schema.Union([Schema.String, Schema.Array(Schema.String)])
+export type Editor = typeof EditorSchema.Type
+
+export const SettingsSchema = Schema.Struct({
+  plugins: Schema.Array(Schema.String),
+  open: Schema.Array(Schema.String),
+  files: Schema.Literals(["tree", "flat"] as const),
+  editor: EditorSchema,
+})
+export type Settings = typeof SettingsSchema.Type
+
+// GET /api/config — 화면에 설정 파일 위치도 보여 준다
+export const SettingsResponseSchema = Schema.Struct({
+  path: Schema.String,
+  settings: SettingsSchema,
+})
+
+// POST /api/open — 작업 트리의 파일을 설정한 에디터로 연다
+export const OpenRequestSchema = Schema.Struct({
+  root: Schema.String,
+  path: Schema.String,
+  line: Schema.Number,
+})

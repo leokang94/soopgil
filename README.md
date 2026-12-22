@@ -38,15 +38,18 @@ One server per user; a second `soopgil` invocation reuses the running server. Af
 
 ## Config
 
-`~/.config/soopgil/config.json` (or `$XDG_CONFIG_HOME/soopgil/config.json`):
+`~/.config/soopgil/config.json` (or `$XDG_CONFIG_HOME/soopgil/config.json`). Edit it by hand or from **Settings** in the app header (key `,`). Settings keeps unknown keys and writes through a symlink, so a dotfiles-managed file stays a symlink.
 
-| Key       | Type                 | Default                     | Description                                                  |
-| --------- | -------------------- | --------------------------- | ------------------------------------------------------------ |
-| `plugins` | `string[]`           | `[]`                        | First-party plugin names or absolute paths to plugin modules |
-| `open`    | `string[]`           | `["open"]` / `["xdg-open"]` | Browser-open command                                         |
-| `files`   | `"tree"` \| `"flat"` | `"tree"`                    | Initial file-list display mode in the Changes view           |
+| Key       | Type                   | Default                               | Description                                                                                                                                                     |
+| --------- | ---------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `plugins` | `string[]`             | `[]`                                  | First-party plugin names or absolute paths to plugin modules. Applied on the next server start                                                                  |
+| `open`    | `string[]`             | `["open"]` / `["xdg-open"]`           | Browser-open command, also used for editor URLs                                                                                                                 |
+| `files`   | `"tree"` \| `"flat"`   | `"tree"`                              | Initial file-list display mode in the Changes view                                                                                                              |
+| `editor`  | `string` \| `string[]` | `"vscode://file/{path}:{line}:{col}"` | How `o` / **Open** opens a working-tree file. A string is a URL opened with `open`; an array is a command. `{path}` (absolute), `{line}`, `{col}` are filled in |
 
-Example: `{"plugins": ["herdr"], "files": "flat"}`
+Example: `{"plugins": ["herdr"], "files": "flat", "editor": ["code", "-g", "{path}:{line}:{col}"]}`
+
+Any app that handles `vscode://file/…:L:C` links works with the default, e.g. a URL handler that forwards them to a running nvim.
 
 ## Development
 

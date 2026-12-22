@@ -42,6 +42,7 @@ import {
   fetchClientConfig,
   fetchDiff,
   fetchReviewTargets,
+  openInEditor,
   runFetch,
   sendReview,
   stagePaths,
@@ -81,6 +82,11 @@ export interface ChangesViewProps {
   // review queue 는 대상(commit)을 옮겨 다녀도 유지되도록 App 이 들고 있다
   readonly queue: readonly ReviewComment[]
   readonly setQueue: (queue: readonly ReviewComment[]) => void
+  // 펼치면 graph pane 을 숨기고 Files + diff 가 화면 전체를 쓴다
+  readonly expanded: boolean
+  readonly onToggleExpand: () => void
+  // pane 이 키를 삼키므로(stopPropagation) 설정 메뉴 단축키를 App 으로 넘긴다
+  readonly onOpenSettings: () => void
 }
 
 interface PatchState {
@@ -474,6 +480,27 @@ export function ChangesView(props: ChangesViewProps) {
     }
   }
 
+  // 선택한 줄(없으면 첫 변경 줄)에서 작업 트리의 파일을 연다. commit diff 의 줄 번호는 지금 파일과
+  // 어긋날 수 있지만, 파일을 바로 여는 쪽이 더 쓸모 있다
+  function openFile() {
+    const f = current()
+    if (!f) return
+    if (f.status === "D") {
+      props.toast("삭제된 파일은 열 수 없습니다")
+      return
+    }
+    const s = sel()
+    const lastId = s ? selectionLastRowId(s, rows()) : null
+    const row =
+      rows().find((r) => r.id === lastId) ??
+      rows().find((r) => r.kind === "add") ??
+      rows().find((r) => r.newLine !== null)
+    const line = row?.newLine ?? row?.oldLine ?? 1
+    void runFetch(openInEditor(props.root, f.path, line)).then((r) =>
+      r.ok ? props.toast(`${f.path}:${line} 열기`) : setError(r.error),
+    )
+  }
+
   async function refreshTargets() {
     const result = await runFetch(fetchReviewTargets())
     if (result.ok) setTargets(result.data)
@@ -567,6 +594,15 @@ export function ChangesView(props: ChangesViewProps) {
         break
       case "C":
         openComment(true)
+        break
+      case "o":
+        openFile()
+        break
+      case "z":
+        props.onToggleExpand()
+        break
+      case ",":
+        props.onOpenSettings()
         break
       case "Escape":
         if (query()) {
@@ -737,6 +773,24 @@ export function ChangesView(props: ChangesViewProps) {
           <button
             type="button"
             class="btn"
+            onClick={openFile}
+            disabled={!current()}
+            title="o — 설정한 editor 로 작업 트리의 파일을 연다"
+          >
+            Open
+          </button>
+          <button
+            type="button"
+            class="btn"
+            aria-pressed={props.expanded ? "true" : "false"}
+            onClick={props.onToggleExpand}
+            title="z"
+          >
+            {props.expanded ? "Collapse" : "Expand"}
+          </button>
+          <button
+            type="button"
+            class="btn"
             aria-pressed={mode() === "split" ? "true" : "false"}
             onClick={() => {
               const next = mode() === "unified" ? "split" : "unified"
@@ -763,8 +817,8 @@ export function ChangesView(props: ChangesViewProps) {
             <div class="cv-path">
               <span class="grow">{f().oldPath ? `${f().oldPath} → ${f().path}` : f().path}</span>
               <span class="hint">
-                <kbd>c</kbd> comment · <kbd>C</kbd> file · <kbd>/</kbd> search · <kbd>u</kbd> split
-                · <kbd>]</kbd>
+                <kbd>c</kbd> comment · <kbd>C</kbd> file · <kbd>o</kbd> open · <kbd>z</kbd> expand ·{" "}
+                <kbd>/</kbd> search · <kbd>u</kbd> split · <kbd>]</kbd>
                 <kbd>[</kbd> hunk
               </span>
               <button type="button" class="btn" onClick={() => openComment(true)}>

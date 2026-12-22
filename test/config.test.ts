@@ -3,12 +3,14 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect } from "effect"
-import { ConfigService, ConfigServiceLive } from "../src/server/services/config.ts"
+import {
+  ConfigService,
+  ConfigServiceLive,
+  type SoopgilConfig,
+} from "../src/server/services/config.ts"
 
 // XDG_CONFIG_HOME 를 임시 디렉토리로 override 하고 config 를 읽는다
-async function readConfig(
-  raw: unknown,
-): Promise<{ files: "tree" | "flat"; plugins: readonly string[]; open: readonly string[] }> {
+async function readConfig(raw: unknown): Promise<SoopgilConfig> {
   const tmpBase = mkdtempSync(join(tmpdir(), "sg-cfg-test-"))
   const prevXdg = process.env.XDG_CONFIG_HOME
   if (raw !== null) {
@@ -58,5 +60,26 @@ describe("config: files 키 파싱", () => {
   it("config 파일 없음 — 기본값 'tree'", async () => {
     const cfg = await readConfig(null)
     expect(cfg.files).toBe("tree")
+  })
+})
+
+describe("config: editor 키 파싱", () => {
+  it("없으면 VS Code URL 템플릿 — OpenInNvim 같은 vscode:// handler 도 받는다", async () => {
+    expect((await readConfig({})).editor).toBe("vscode://file/{path}:{line}:{col}")
+  })
+
+  it("문자열은 URL 템플릿, 배열은 명령으로 그대로 둔다", async () => {
+    expect((await readConfig({ editor: "zed://file/{path}" })).editor).toBe("zed://file/{path}")
+    expect((await readConfig({ editor: ["code", "-g", "{path}"] })).editor).toEqual([
+      "code",
+      "-g",
+      "{path}",
+    ])
+  })
+
+  it("빈 값·잘못된 타입은 기본값으로 — 열기가 빈 명령을 실행하지 않게", async () => {
+    expect((await readConfig({ editor: "" })).editor).toBe("vscode://file/{path}:{line}:{col}")
+    expect((await readConfig({ editor: [] })).editor).toBe("vscode://file/{path}:{line}:{col}")
+    expect((await readConfig({ editor: 3 })).editor).toBe("vscode://file/{path}:{line}:{col}")
   })
 })

@@ -9,7 +9,10 @@ import {
   commitRoute,
   diffRoute,
   discardRoute,
+  getConfigRoute,
   getSelectionRoute,
+  openRoute,
+  putConfigRoute,
   putSelectionRoute,
   reviewSendRoute,
   reviewTargetsRoute,
@@ -148,6 +151,12 @@ export async function startServer(
           return runtime.runPromise(watchRoute(url))
         if (url.pathname === "/api/client-config" && req.method === "GET")
           return runtime.runPromise(clientConfigRoute)
+        if (url.pathname === "/api/config" && req.method === "GET")
+          return runtime.runPromise(getConfigRoute)
+        if (url.pathname === "/api/config" && req.method === "PUT")
+          return runtime.runPromise(putConfigRoute(req))
+        if (url.pathname === "/api/open" && req.method === "POST")
+          return runtime.runPromise(openRoute(req))
         return new Response("Not found", { status: 404 })
       }
 

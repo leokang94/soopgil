@@ -13,6 +13,8 @@ import {
   type RepoSnapshot,
   RepoSnapshotSchema,
   ReviewTargetSchema,
+  type Settings,
+  SettingsResponseSchema,
 } from "../shared/schemas.ts"
 
 export class ApiError {
@@ -134,9 +136,13 @@ function getJson<A>(url: string, schema: Schema.Codec<A, unknown>): Effect.Effec
   )
 }
 
-function postJson(path: string, body: unknown): Effect.Effect<unknown, ApiError> {
+function postJson(
+  path: string,
+  body: unknown,
+  method: "POST" | "PUT" = "POST",
+): Effect.Effect<unknown, ApiError> {
   return request(path, {
-    method: "POST",
+    method,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   }).pipe(Effect.flatMap((res) => Effect.promise(() => res.json() as Promise<unknown>)))
@@ -196,3 +202,8 @@ export const sendReview = (targetId: string, message: string) =>
   postJson("/api/review/send", { targetId, message })
 
 export const fetchClientConfig = () => getJson("/api/client-config", ClientConfigSchema)
+
+export const fetchSettings = () => getJson("/api/config", SettingsResponseSchema)
+export const saveSettings = (settings: Settings) => postJson("/api/config", settings, "PUT")
+export const openInEditor = (root: string, path: string, line: number) =>
+  postJson("/api/open", { root, path, line })

@@ -1,62 +1,78 @@
+import { mkdir } from "node:fs/promises"
 import { homedir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { Context, Effect, Layer } from "effect"
+import { DEFAULT_EDITOR } from "../../shared/editor.ts"
+import type { Settings } from "../../shared/schemas.ts"
 
-export interface SoopgilConfig {
-  // 플러그인 목록: 내장 이름 또는 절대 경로
-  readonly plugins: readonly string[]
-  // 브라우저 열기 커맨드 (기본: ["open"] on macOS, ["xdg-open"] on Linux)
-  readonly open: readonly string[]
-  // 파일 목록 기본 표시 모드
-  readonly files: "tree" | "flat"
-}
+// 설정 메뉴가 고치는 값과 같은 모양이다 — plugins(내장 이름 또는 절대 경로), open(브라우저 opener),
+// files(파일 목록 기본 보기), editor(파일을 여는 URL·명령 템플릿)
+export type SoopgilConfig = Settings
 
-const DEFAULT_CONFIG: SoopgilConfig = {
+export const DEFAULT_CONFIG: SoopgilConfig = {
   plugins: [],
   open: process.platform === "darwin" ? ["open"] : ["xdg-open"],
   files: "tree",
+  editor: DEFAULT_EDITOR,
 }
 
-function configPath(): string {
+export function configPath(): string {
   const xdg = process.env.XDG_CONFIG_HOME
   const base = xdg || join(homedir(), ".config")
   return join(base, "soopgil", "config.json")
+}
+
+const strings = (v: unknown): string[] | null =>
+  Array.isArray(v) ? v.filter((p): p is string => typeof p === "string") : null
+
+/** 손으로 고친 파일도 읽을 수 있게 키마다 따로 검사하고, 틀린 키만 기본값으로 둔다 */
+export function parseConfig(raw: unknown): SoopgilConfig {
+  const r = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>
+  const open = strings(r.open)
+  const editorList = strings(r.editor)
+  return {
+    plugins: strings(r.plugins) ?? DEFAULT_CONFIG.plugins,
+    open: open && open.length > 0 ? open : DEFAULT_CONFIG.open,
+    files: r.files === "flat" || r.files === "tree" ? r.files : DEFAULT_CONFIG.files,
+    editor:
+      typeof r.editor === "string" && r.editor.length > 0
+        ? r.editor
+        : editorList && editorList.length > 0
+          ? editorList
+          : DEFAULT_CONFIG.editor,
+  }
+}
+
+async function readRaw(): Promise<Record<string, unknown>> {
+  const file = Bun.file(configPath())
+  if (!(await file.exists())) return {}
+  try {
+    const raw = JSON.parse(await file.text())
+    return typeof raw === "object" && raw !== null && !Array.isArray(raw) ? raw : {}
+  } catch {
+    return {}
+  }
 }
 
 class ConfigService extends Context.Service<
   ConfigService,
   {
     readonly get: () => Effect.Effect<SoopgilConfig>
+    // 설정 메뉴의 저장 — 모르는 키는 남기고 아는 키만 덮어쓴다
+    readonly save: (settings: SoopgilConfig) => Effect.Effect<void>
   }
 >()("soopgil/Config") {}
 
 export { ConfigService }
 
-export const ConfigServiceLive = Layer.effect(
-  ConfigService,
-  Effect.sync(() => {
-    // 설정은 서버 시작 시 한 번만 읽는다
-    const get = (): Effect.Effect<SoopgilConfig> =>
-      Effect.promise(async () => {
-        try {
-          const file = Bun.file(configPath())
-          if (!(await file.exists())) return DEFAULT_CONFIG
-          const raw = JSON.parse(await file.text())
-          return {
-            plugins: Array.isArray(raw?.plugins)
-              ? (raw.plugins as unknown[]).filter((p): p is string => typeof p === "string")
-              : DEFAULT_CONFIG.plugins,
-            open: Array.isArray(raw?.open)
-              ? (raw.open as unknown[]).filter((p): p is string => typeof p === "string")
-              : DEFAULT_CONFIG.open,
-            files:
-              raw?.files === "flat" || raw?.files === "tree" ? raw.files : DEFAULT_CONFIG.files,
-          }
-        } catch {
-          return DEFAULT_CONFIG
-        }
-      })
-
-    return { get }
-  }),
-)
+export const ConfigServiceLive = Layer.succeed(ConfigService, {
+  // 요청마다 다시 읽는다 — 설정 메뉴나 손으로 고친 값이 서버 재시작 없이 바로 반영된다
+  get: () => Effect.promise(async () => parseConfig(await readRaw())),
+  save: (settings) =>
+    Effect.promise(async () => {
+      const path = configPath()
+      await mkdir(dirname(path), { recursive: true })
+      // Bun.write 는 경로를 그대로 열어 쓰므로 dotfiles 가 건 symlink 도 깨지지 않는다
+      await Bun.write(path, `${JSON.stringify({ ...(await readRaw()), ...settings }, null, 2)}\n`)
+    }),
+})
