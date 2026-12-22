@@ -3,13 +3,14 @@ import { platform, tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { Context, Effect, Layer } from "effect"
 import herdrPlugin from "../../../plugins/herdr/index.ts"
+import ternPlugin from "../../../plugins/tern/index.ts"
 import type { Plugin, ReviewTarget, ReviewTargetProvider } from "../../plugins/index.ts"
 import { ReviewSendError } from "../../plugins/index.ts"
 import { ConfigService } from "./config.ts"
 
 // first-party 플러그인은 정적으로 import 해야 `bun build --compile` binary 에 함께 묶인다.
 // 묶여 있어도 config 의 "plugins" 에 이름이 있을 때만 켜진다
-const FIRST_PARTY: Record<string, Plugin> = { herdr: herdrPlugin }
+const FIRST_PARTY: Record<string, Plugin> = { herdr: herdrPlugin, tern: ternPlugin }
 
 // ── 내장 타겟: 클립보드 ────────────────────────────────────────────────────
 
