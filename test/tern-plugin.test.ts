@@ -43,13 +43,14 @@ const LS = JSON.stringify({
   detached: [],
 })
 
-// 호출 argv 를 기록하는 가짜 runner — 두 번째 인자(subcommand)로 응답을 선택한다
+// 호출 argv 를 기록하는 가짜 runner.
+// tern 명령은 argv[1] 로 구분하되, "send" 는 argv[3](paste|keys)로 추가 구분한다 —
+// 같은 "send" argv[1] 아래 두 단계(paste, keys enter)가 있어서 argv[1] 만으로는 응답을 선택할 수 없다
 function fake(results: Record<string, RunResult | Error>): Runner & { calls: string[][] } {
   const calls: string[][] = []
   const run = (async (argv: readonly string[]) => {
     calls.push([...argv])
-    // "tern agents --json" → key "agents", "tern ls --json" → key "ls", "tern send …" → key "send"
-    const key = argv[1] ?? ""
+    const key = argv[1] === "send" ? (argv[3] ?? "send") : (argv[1] ?? "")
     const r = results[key]
     if (r instanceof Error) throw r
     return r ?? { exitCode: 0, stdout: "", stderr: "" }
@@ -105,7 +106,7 @@ describe("tern 플러그인", () => {
   })
 
   it("paste 실패 시 stderr 를 담은 ReviewSendError 로 fail 하고 keys 는 호출하지 않는다", async () => {
-    const runner = fake({ send: { exitCode: 1, stdout: "", stderr: "unknown block" } })
+    const runner = fake({ paste: { exitCode: 1, stdout: "", stderr: "unknown block" } })
     const err = await Effect.runPromise(
       Effect.flip(makeTernPlugin(runner).reviewTargets!.send("tern:99", "m")),
     )
