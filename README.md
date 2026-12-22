@@ -12,7 +12,7 @@ Branch selection is per worktree in `.git-graph/selection.json` and is fully com
 
 ```bash
 brew install leokang94/tap/soopgil   # macOS (arm64/x64), Linux (x64/arm64)
-brew upgrade soopgil
+soopgil update                       # or: brew upgrade soopgil
 ```
 
 Prebuilt binaries are also attached to each [GitHub Release](https://github.com/leokang94/soopgil/releases).
@@ -26,6 +26,7 @@ soopgil [path]          # open the graph for the repo at path (default: cwd)
 soopgil show <rev>      # open changes for one commit
 soopgil diff <a>..<b>   # open a range comparison
 soopgil status          # open working tree changes
+soopgil update          # upgrade to the latest release (brew installs); the running server is replaced on next launch
 
 # Flags
 --no-open               # print the URL instead of opening a browser
