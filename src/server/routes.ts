@@ -1,3 +1,4 @@
+import { resolve as resolvePath } from "node:path"
 import { Effect, Schema } from "effect"
 import {
   ApplyRequestSchema,
@@ -9,10 +10,18 @@ import {
   PathsRequestSchema,
   parseTargetParams,
 } from "../shared/changes.ts"
+import { editorArgv } from "../shared/editor.ts"
 import type { ReviewRequest, SelectionData } from "../shared/schemas.ts"
-import { ClientConfigSchema, ReviewRequestSchema, SelectionDataSchema } from "../shared/schemas.ts"
+import {
+  ClientConfigSchema,
+  OpenRequestSchema,
+  ReviewRequestSchema,
+  SelectionDataSchema,
+  SettingsResponseSchema,
+  SettingsSchema,
+} from "../shared/schemas.ts"
 import { type ChangesError, ChangesService, type FileRef } from "./services/changes.ts"
-import { ConfigService } from "./services/config.ts"
+import { ConfigService, configPath } from "./services/config.ts"
 import { PluginsService } from "./services/plugins.ts"
 import { SelectionService } from "./services/selection.ts"
 import { SnapshotService } from "./services/snapshot.ts"
@@ -295,3 +304,47 @@ export const clientConfigRoute: Effect.Effect<Response, never, ConfigService> = 
     return Response.json(encodeClientConfig({ files: config.files }))
   },
 )
+
+// GET /api/config — 설정 메뉴가 현재 값과 파일 위치를 읽는다
+export const getConfigRoute: Effect.Effect<Response, never, ConfigService> = Effect.gen(
+  function* () {
+    const cfg = yield* ConfigService
+    const settings = yield* cfg.get()
+    return Response.json(
+      Schema.encodeSync(SettingsResponseSchema)({ path: configPath(), settings }),
+    )
+  },
+)
+
+const decodeSettings = Schema.decodeUnknownSync(SettingsSchema)
+
+// PUT /api/config — 설정 메뉴의 저장
+export const putConfigRoute = (req: Request): Effect.Effect<Response, never, ConfigService> =>
+  Effect.gen(function* () {
+    const body = yield* readBody(req, decodeSettings)
+    if (!body) return invalid()
+    const cfg = yield* ConfigService
+    yield* cfg.save(body)
+    return ok()
+  })
+
+const decodeOpen = Schema.decodeUnknownSync(OpenRequestSchema)
+
+// POST /api/open — 작업 트리의 파일을 설정한 editor 로 연다. repo 밖 경로나 없는 파일은 거절한다
+export const openRoute = (req: Request): Effect.Effect<Response, never, ConfigService> =>
+  Effect.gen(function* () {
+    const body = yield* readBody(req, decodeOpen)
+    if (!body) return invalid()
+    const abs = resolvePath(body.root, body.path)
+    if (!abs.startsWith(`${resolvePath(body.root)}/`)) {
+      return new Response("repo 밖의 경로는 열 수 없습니다", { status: 400 })
+    }
+    if (!(yield* Effect.promise(() => Bun.file(abs).exists()))) {
+      return new Response(`작업 트리에 ${body.path} 가 없습니다`, { status: 404 })
+    }
+    const cfg = yield* (yield* ConfigService).get()
+    const argv = editorArgv(cfg.editor, cfg.open, { path: abs, line: body.line, col: 1 })
+    // editor 는 서버보다 오래 살 수 있으니 기다리지 않고 떼어 낸다
+    Bun.spawn(argv, { stdin: "ignore", stdout: "ignore", stderr: "ignore" }).unref()
+    return ok()
+  })

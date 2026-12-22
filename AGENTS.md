@@ -38,7 +38,16 @@ soopgil (숲길, "forest path") is a local, browser-based git graph + changes vi
 
 ## Config
 
-`$XDG_CONFIG_HOME/soopgil/config.json` (or `~/.config/soopgil/config.json`). Example: `{"plugins": ["herdr", "/abs/path/to/plugin.ts"], "open": ["open"], "files": "tree"}`. Each plugin is either a first-party name or a path to a module whose default export is a plugin. Keys: `plugins` (array of plugin names/paths), `open` (browser open command), `files` (`"tree"` | `"flat"`, default `"tree"` — initial file-list display mode in the Changes view).
+`$XDG_CONFIG_HOME/soopgil/config.json` (or `~/.config/soopgil/config.json`). Example: `{"plugins": ["herdr", "/abs/path/to/plugin.ts"], "open": ["open"], "files": "tree", "editor": "vscode://file/{path}:{line}:{col}"}`. Each plugin is either a first-party name or a path to a module whose default export is a plugin.
+
+Keys:
+
+- `plugins`: an array of plugin names or paths. Changes apply on the next server start.
+- `open`: the browser open command. It also opens editor URLs.
+- `files`: `"tree"` | `"flat"`, default `"tree"`. The initial file-list display mode in the Changes view.
+- `editor`: a URL template string or a command array, with `{path}`, `{line}` and `{col}` filled in. It is used by `o` / **Open**.
+
+The server reads the config per request. The in-app Settings menu (`GET`/`PUT /api/config`) keeps unknown keys and writes through symlinks.
 
 ## Plugin API (review targets first; other hook kinds may come later)
 

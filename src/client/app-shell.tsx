@@ -14,6 +14,7 @@ import { fetchSnapshot, putSelection, runFetch } from "./api.ts"
 import { Picker } from "./branch-picker.tsx"
 import { ChangesView } from "./changes/changes-view.tsx"
 import { GraphList } from "./graph-list.tsx"
+import { SettingsPanel } from "./settings-panel.tsx"
 import "./app.css"
 
 // ── URL 파싱 ─────────────────────────────────────────────────────────────────
@@ -41,6 +42,7 @@ export function App() {
   // CLI 대상으로 열리면 Changes 가 전체 폭을 쓰고 graph 는 버튼으로 연다
   const [showGraph, setShowGraph] = createSignal(fixedTarget === null)
   const [paneOpen, setPaneOpen] = createSignal(fixedTarget !== null)
+  const [settingsOpen, setSettingsOpen] = createSignal(false)
   // SSE 이벤트마다 올라가는 값 — Changes pane 이 working 대상을 다시 읽는 신호
   const [refreshTick, setRefreshTick] = createSignal(0)
   const [reviewQueue, setReviewQueue] = createSignal<readonly ReviewComment[]>([])
@@ -359,6 +361,15 @@ export function App() {
 
         if (isNonSearchInput) return
 
+        // 설정 메뉴가 열려 있으면 그래프 키를 막는다 — 입력 칸 밖의 Esc 만 닫기로 쓴다
+        if (settingsOpen()) {
+          if (e.key === "Escape") {
+            e.preventDefault()
+            setSettingsOpen(false)
+          }
+          return
+        }
+
         // picker가 열려 있을 때 Esc
         if (pickerState().visible) {
           if (e.key === "Escape") {
@@ -426,7 +437,12 @@ export function App() {
             } else if (paneOpen() && !fixedTarget) {
               e.preventDefault()
               setPaneOpen(false)
+              setShowGraph(true)
             }
+            break
+          case ",":
+            e.preventDefault()
+            setSettingsOpen(true)
             break
           case "b":
             e.preventDefault()
@@ -485,13 +501,17 @@ export function App() {
         <Show when={loading()}>
           <span class="app-header-loading">Loading…</span>
         </Show>
-        <Show when={fixedTarget}>
-          <button type="button" class="btn" onClick={() => setShowGraph(!showGraph())}>
-            {showGraph() ? "Hide graph" : "Graph"}
-          </button>
-        </Show>
         <button type="button" class="btn" onClick={openPickerOverlay}>
           Branches
+        </button>
+        <button
+          type="button"
+          class="btn"
+          aria-label="Settings"
+          title=", — 설정"
+          onClick={() => setSettingsOpen(true)}
+        >
+          Settings
         </button>
       </header>
 
@@ -585,13 +605,16 @@ export function App() {
                 target={target()}
                 refreshTick={refreshTick()}
                 onClose={() => {
-                  // CLI 대상이면 닫는 대신 graph 를 보여 준다 — 빈 화면이 남지 않게
-                  if (fixedTarget) setShowGraph(true)
-                  else setPaneOpen(false)
+                  // 펼친 채로 닫으면 빈 화면만 남으므로 graph 를 다시 보여 준다. CLI 대상은 닫지 않는다
+                  setShowGraph(true)
+                  if (!fixedTarget) setPaneOpen(false)
                 }}
                 toast={showToast}
                 queue={reviewQueue()}
                 setQueue={setReviewQueue}
+                expanded={!showGraph()}
+                onToggleExpand={() => setShowGraph(!showGraph())}
+                onOpenSettings={() => setSettingsOpen(true)}
               />
             </div>
           )}
@@ -606,6 +629,10 @@ export function App() {
           onApply={(pickOrder) => void applyPickerSelection(pickOrder)}
           onClose={() => setPickerState({ ...pickerState(), visible: false })}
         />
+      </Show>
+
+      <Show when={settingsOpen()}>
+        <SettingsPanel onClose={() => setSettingsOpen(false)} toast={showToast} />
       </Show>
 
       {/* 토스트 */}
