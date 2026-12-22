@@ -12,6 +12,8 @@ const AGENTS = JSON.stringify([
     state: "idle",
     alive: true,
     exited: null,
+    model: "claude-sonnet-4-5",
+    omp_session_file: null,
   },
   {
     pane: 11,
@@ -22,6 +24,8 @@ const AGENTS = JSON.stringify([
     state: "working",
     alive: true,
     exited: null,
+    model: "claude-sonnet-4-5",
+    omp_session_file: null,
   },
   {
     pane: 12,
@@ -32,6 +36,20 @@ const AGENTS = JSON.stringify([
     state: "exited",
     alive: false,
     exited: { code: 0 },
+    model: null,
+    omp_session_file: null,
+  },
+  {
+    pane: 13,
+    session: 1,
+    cwd: "/p/d",
+    program: "nvim",
+    title: "nvim",
+    state: "idle",
+    alive: true,
+    exited: null,
+    model: null,
+    omp_session_file: null,
   },
 ])
 
@@ -60,7 +78,7 @@ function fake(results: Record<string, RunResult | Error>): Runner & { calls: str
 }
 
 describe("tern 플러그인", () => {
-  it("alive 이고 exited 가 없는 agent 만 대상으로 내놓고 session 이름을 group 으로 쓴다", async () => {
+  it("alive 이고 coding agent (model 또는 omp_session_file) 인 block 만 대상으로 내놓고 session 이름을 group 으로 쓴다", async () => {
     const runner = fake({
       agents: { exitCode: 0, stdout: AGENTS, stderr: "" },
       ls: { exitCode: 0, stdout: LS, stderr: "" },
@@ -68,9 +86,31 @@ describe("tern 플러그인", () => {
     const plugin = makeTernPlugin(runner)
     const targets = await Effect.runPromise(plugin.reviewTargets!.targets())
     expect(targets).toEqual([
-      { id: "tern:10", label: "omp · task / feat", detail: "/p/a", group: "main-session" },
-      { id: "tern:11", label: "omp · another", detail: "/p/b", group: "main-session" },
+      { id: "tern:10", label: "omp · task / feat", detail: "/p/a (idle)", group: "main-session" },
+      { id: "tern:11", label: "omp · another", detail: "/p/b (working)", group: "main-session" },
     ])
+  })
+
+  it("model·omp_session_file 이 모두 null 인 block (nvim 등 평범한 명령) 은 대상에서 제외한다", async () => {
+    const nvimOnly = JSON.stringify([
+      {
+        pane: 20,
+        session: 1,
+        program: "nvim",
+        title: "nvim",
+        state: "idle",
+        alive: true,
+        exited: null,
+        model: null,
+        omp_session_file: null,
+      },
+    ])
+    const runner = fake({
+      agents: { exitCode: 0, stdout: nvimOnly, stderr: "" },
+      ls: { exitCode: 0, stdout: LS, stderr: "" },
+    })
+    const targets = await Effect.runPromise(makeTernPlugin(runner).reviewTargets!.targets())
+    expect(targets).toEqual([])
   })
 
   it("tern 이 없거나 창이 없어 실패하면 대상 없음 (목록 전체를 깨지 않는다)", async () => {

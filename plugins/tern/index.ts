@@ -31,7 +31,8 @@ interface TernAgent {
   readonly state?: string
   readonly alive?: boolean
   readonly exited?: unknown
-  readonly model?: string
+  readonly model?: string | null
+  readonly omp_session_file?: string | null
   readonly tab?: number
 }
 
@@ -54,17 +55,18 @@ function sessionNames(json: string): Map<number, string> {
   return map
 }
 
-// `tern agents --json` 중 alive 한 agent 만 대상으로 내놓는다.
+// `tern agents --json` 중 alive 이고 coding agent (model 또는 omp_session_file 있음) 인 block 만 대상으로 내놓는다.
+// `tern new tab -- nvim` 같은 평범한 명령 block 은 model·omp_session_file 이 모두 null 이므로 제외한다.
 // herdr 와 달리 tern 은 pane(block id) 을 식별자로 쓴다.
 export function agentTargets(agentsJson: string, lsJson: string): ReviewTarget[] {
   const agents = JSON.parse(agentsJson) as TernAgent[]
   const names = sessionNames(lsJson)
   return agents
-    .filter((a) => a.alive && !a.exited)
+    .filter((a) => a.alive && !a.exited && (a.model != null || a.omp_session_file != null))
     .map((a) => ({
       id: `${PREFIX}${a.pane}`,
       label: `${a.program ?? "agent"} · ${a.title ?? String(a.pane)}`,
-      detail: a.cwd ?? "",
+      detail: `${a.cwd ?? ""} (${a.state ?? "?"})`,
       group: names.get(a.session) ?? `session ${a.session}`,
     }))
 }
