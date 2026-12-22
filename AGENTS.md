@@ -28,6 +28,7 @@ soopgil (숲길, "forest path") is a local, browser-based git graph + changes vi
 
 - `soopgil [path]` opens the graph for the repo containing `path` (default: cwd).
 - `soopgil show <rev>` opens the changes for one commit. `soopgil diff <a>..<b>` opens a range. `soopgil status` opens the working tree.
+- `soopgil update` compares with the latest GitHub Release. For a brew install it runs `brew update` and then `brew upgrade leokang94/tap/soopgil`. For other installs it prints what to do instead. The next launch replaces the old server through the `/health` version check.
 - Flags: `--no-open` prints the URL instead of opening it; `--port <n>`.
 - One server per user. The CLI reuses it when it is alive (state in `$XDG_STATE_HOME/soopgil/server.json`, or `~/.local/state/soopgil/server.json`) and serves any number of repos, keyed by worktree root.
 

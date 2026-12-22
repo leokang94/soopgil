@@ -8,6 +8,7 @@ import { Schema } from "effect"
 import { startServer } from "../server/index.ts"
 import { ServerStateSchema } from "../shared/schemas.ts"
 import { VERSION } from "../shared/version.ts"
+import { runUpdate } from "./update.ts"
 
 // ── 상태 파일 ────────────────────────────────────────────────────────────────
 
@@ -97,7 +98,7 @@ interface CliOptions {
   noOpen: boolean
   port: number
   // 서브커맨드
-  subcommand?: "show" | "diff" | "status"
+  subcommand?: "show" | "diff" | "status" | "update"
   subArg?: string
   // 대상 경로 (기본: cwd)
   path: string
@@ -138,6 +139,8 @@ function parseArgs(argv: string[]): CliOptions {
       opts.subArg = args[++i]
     } else if (arg === "status") {
       opts.subcommand = "status"
+    } else if (arg === "update") {
+      opts.subcommand = "update"
     } else if (!arg?.startsWith("-")) {
       opts.path = resolve(arg ?? process.cwd())
     }
@@ -238,6 +241,11 @@ async function main() {
 
   if (opts.version) {
     console.log(VERSION)
+    return
+  }
+
+  if (opts.subcommand === "update") {
+    process.exitCode = await runUpdate()
     return
   }
 
