@@ -1,0 +1,42 @@
+# yaml-language-server: $schema=https://www.coderabbit.ai/integrations/schema.v2.json
+# public repo 라 CodeRabbit OSS(무료)로 돈다. star 가 10 개 미만인 동안은 자동 리뷰가 돌지 않을 수 있어
+# PR 에 `@coderabbitai review` 를 달아 수동으로 시작한다.
+language: ko-KR
+tone_instructions: >-
+  한국어로 쓰되 기술 용어·코드 심볼·도구 이름은 영문 그대로 둔다. 결론 먼저, 근거와 영향 범위를
+  구체적으로. 칭찬·의례적 문장 없이 문제와 수정 방향만.
+reviews:
+  profile: chill
+  poem: false
+  in_progress_fortune: false
+  auto_review:
+    enabled: true
+    drafts: false
+    base_branches:
+      - main
+  # 생성물·lockfile·글꼴은 사람이 고치지 않으니 리뷰 대상에서 뺀다
+  path_filters:
+    - "!bun.lock"
+    - "!dist/**"
+    - "!src/server/static-files.ts"
+    - "!src/client/fonts/**"
+  path_instructions:
+    - path: "src/client/**/*.{tsx,css}"
+      instructions: >-
+        DESIGN.md 와 src/client/theme.css 가 디자인 계약이다. 컴포넌트에 hex·rgb 색이나 임의 px 글자 크기가
+        들어오면 지적하고 theme token(--bg, --fg, --accent, --fs-*, --sp-* 등)으로 바꾸라고 한다.
+        Solid 2 규칙(ref 콜백 안 onCleanup 금지, createEffect 는 source·effect 두 인자)도 확인한다.
+    - path: "src/shared/**"
+      instructions: >-
+        server 와 client 가 함께 쓰는 순수 로직이다. DOM·Bun API 의존이 들어오면 지적하고,
+        동작 변경에 test/ 의 bun test 가 함께 바뀌었는지 확인한다.
+    - path: ".github/workflows/**"
+      instructions: >-
+        release workflow 는 tag push 로 bottle·tarball·tap formula 를 만든다. secret 이 로그에 찍히거나
+        tap repo 에 잘못된 formula 를 push 할 수 있는 변경을 우선 확인한다.
+knowledge_base:
+  code_guidelines:
+    enabled: true
+    # AGENTS.md 는 기본으로 읽는다. 디자인 규칙은 DESIGN.md 에 있다
+    filePatterns:
+      - DESIGN.md
