@@ -6,6 +6,7 @@ import { homedir } from "node:os"
 import { join, resolve } from "node:path"
 import { Schema } from "effect"
 import { startServer } from "../server/index.ts"
+import { pickMainBranch, resolveBranchRef } from "../shared/resolve.ts"
 import { ServerStateSchema } from "../shared/schemas.ts"
 import { VERSION } from "../shared/version.ts"
 import { runUpdate } from "./update.ts"
@@ -102,6 +103,8 @@ interface CliOptions {
   subArg?: string
   // 대상 경로 (기본: cwd)
   path: string
+  // review target ID — URL 의 target= 파라미터로 전달된다
+  target?: string
 }
 
 function parseArgs(argv: string[]): CliOptions {
@@ -131,17 +134,23 @@ function parseArgs(argv: string[]): CliOptions {
       opts.noOpen = true
     } else if (arg === "--port" && args[i + 1]) {
       opts.port = Number(args[++i])
-    } else if (arg === "show" && args[i + 1]) {
+    } else if (arg === "--target" && args[i + 1]) {
+      opts.target = args[++i]
+    } else if (arg?.startsWith("-")) {
+      // 모르는 flag 는 무시한다
+    } else if (opts.subcommand === undefined && arg === "show" && args[i + 1]) {
+      // 서브커맨드는 한 번만 정한다 — 그 뒤 `status`·`update` 같은 이름은 디렉터리 경로다
       opts.subcommand = "show"
       opts.subArg = args[++i]
-    } else if (arg === "diff" && args[i + 1]) {
+    } else if (opts.subcommand === undefined && arg === "diff") {
       opts.subcommand = "diff"
-      opts.subArg = args[++i]
-    } else if (arg === "status") {
+      // 다음 인자가 ".." 을 포함하면 범위 인자로 소비한다; 아니면 소비하지 않는다 (경로 등)
+      if (args[i + 1]?.includes("..")) opts.subArg = args[++i]
+    } else if (opts.subcommand === undefined && arg === "status") {
       opts.subcommand = "status"
-    } else if (arg === "update") {
+    } else if (opts.subcommand === undefined && arg === "update") {
       opts.subcommand = "update"
-    } else if (!arg?.startsWith("-")) {
+    } else {
       opts.path = resolve(arg ?? process.cwd())
     }
     i++
@@ -218,6 +227,52 @@ async function findFreePort(): Promise<number> {
   return p
 }
 
+// ── 메인 범위 해결 (diff --no-range 용) ─────────────────────────────────────
+
+async function resolveMainRef(gitRoot: string): Promise<string> {
+  // snapshot.ts 와 동일한 로직: for-each-ref + symbolic-ref 로 로컬/리모트 세트를 만들어 pickMainBranch 호출
+  const refsProc = Bun.spawn(
+    ["git", "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin"],
+    { cwd: gitRoot, stdout: "pipe", stderr: "ignore" },
+  )
+  // --short 는 같은 이름의 local branch 가 있으면 `remotes/origin/…` 처럼 모양이 바뀐다 — 전체 ref 를 읽는다
+  const headProc = Bun.spawn(["git", "symbolic-ref", "-q", "refs/remotes/origin/HEAD"], {
+    cwd: gitRoot,
+    stdout: "pipe",
+    stderr: "ignore",
+  })
+  const [refsText, headText] = await Promise.all([
+    new Response(refsProc.stdout).text(),
+    new Response(headProc.stdout).text(),
+  ])
+  await Promise.all([refsProc.exited, headProc.exited])
+
+  const local = new Set<string>()
+  const origin = new Set<string>()
+  for (const line of refsText.split("\n")) {
+    const ref = line.trim()
+    if (ref.startsWith("refs/heads/")) local.add(ref.slice("refs/heads/".length))
+    else if (ref.startsWith("refs/remotes/origin/") && ref !== "refs/remotes/origin/HEAD")
+      origin.add(ref.slice("refs/remotes/origin/".length))
+  }
+
+  // 출력은 "refs/remotes/origin/main" — graph(snapshot.ts)처럼 접두사를 떼면 브랜치명이 된다
+  const full = headText.trim()
+  const ORIGIN = "refs/remotes/origin/"
+  const originHeadTarget = full.startsWith(ORIGIN) ? full.slice(ORIGIN.length) : undefined
+
+  const mainName = pickMainBranch(local, origin, originHeadTarget)
+  const ref = resolveBranchRef(mainName, {
+    localBranchExists: (n) => local.has(n),
+    originBranchExists: (n) => origin.has(n),
+  })
+  if (!ref)
+    throw new Error(
+      `메인 브랜치를 찾을 수 없습니다. main 또는 master 브랜치가 없거나 origin 이 설정되지 않았습니다.`,
+    )
+  return ref
+}
+
 // ── 쿼리 파라미터 조립 ────────────────────────────────────────────────────────
 
 function buildUrl(port: number, token: string, root: string, opts: CliOptions): string {
@@ -231,6 +286,7 @@ function buildUrl(port: number, token: string, root: string, opts: CliOptions): 
     params.set("range", opts.subArg)
   }
   if (opts.subcommand === "status") params.set("view", "status")
+  if (opts.target) params.set("target", opts.target)
   return `http://127.0.0.1:${port}/?${params}`
 }
 
@@ -256,6 +312,13 @@ async function main() {
   }
 
   const root = await resolveGitRoot(opts.path)
+
+  // diff 에 범위가 없으면 메인 브랜치를 git 에서 직접 해결한다
+  if (opts.subcommand === "diff" && !opts.subArg) {
+    const mainRef = await resolveMainRef(root)
+    opts.subArg = `${mainRef}...HEAD`
+  }
+
   const { port, token } = await acquireServer()
   const url = buildUrl(port, token, root, opts)
 

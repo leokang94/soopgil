@@ -22,14 +22,15 @@ soopgil (숲길, "forest path") is a local, browser-based git graph + changes vi
 - `src/shared/`: Schemas and pure logic shared by both sides (graph layout, diff parsing, search, review message).
 - `src/client/`: the Solid app.
 - `src/plugins/`: the plugin API types. First-party plugins live in `plugins/<name>/` and are bundled but disabled until the config enables them.
+- `integrations/<app>/`: packages that run inside other apps and drive soopgil only through its CLI. `integrations/tern/` is a Tern plugin package (Luau, `plugin.toml`) with palette commands, keys and browser-block opening, plus the `bin/soopgil-tern-open` opener. It is not part of the binary; Tern installs it from the repo.
 - `test/`: `bun test` suites. Git tests build throwaway repos in temp dirs.
 
 ## CLI
 
 - `soopgil [path]` opens the graph for the repo containing `path` (default: cwd).
-- `soopgil show <rev>` opens the changes for one commit. `soopgil diff <a>..<b>` opens a range. `soopgil status` opens the working tree.
+- `soopgil show <rev>` opens the changes for one commit. `soopgil diff [<a>..<b>]` opens a range; without a range argument it defaults to `<main>...HEAD`, where `<main>` is resolved with `pickMainBranch`+`resolveBranchRef` from `src/shared/resolve.ts`. `soopgil status` opens the working tree.
 - `soopgil update` compares with the latest GitHub Release. For a brew install it runs `brew update` and then `brew upgrade leokang94/tap/soopgil`. For other installs it prints what to do instead. The next launch replaces the old server through the `/health` version check.
-- Flags: `--no-open` prints the URL instead of opening it; `--port <n>`.
+- Flags: `--no-open` prints the URL instead of opening it; `--port <n>`; `--target <id>` adds `target=<id>` to the opened URL (pre-selects the review target in the UI).
 - One server per user. The CLI reuses it when it is alive (state in `$XDG_STATE_HOME/soopgil/server.json`, or `~/.local/state/soopgil/server.json`) and serves any number of repos, keyed by worktree root.
 
 ## Compatibility with gg
