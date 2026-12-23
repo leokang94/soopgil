@@ -134,20 +134,23 @@ function parseArgs(argv: string[]): CliOptions {
       opts.noOpen = true
     } else if (arg === "--port" && args[i + 1]) {
       opts.port = Number(args[++i])
-    } else if (arg === "show" && args[i + 1]) {
+    } else if (arg === "--target" && args[i + 1]) {
+      opts.target = args[++i]
+    } else if (arg?.startsWith("-")) {
+      // 모르는 flag 는 무시한다
+    } else if (opts.subcommand === undefined && arg === "show" && args[i + 1]) {
+      // 서브커맨드는 한 번만 정한다 — 그 뒤 `status`·`update` 같은 이름은 디렉터리 경로다
       opts.subcommand = "show"
       opts.subArg = args[++i]
-    } else if (arg === "diff") {
+    } else if (opts.subcommand === undefined && arg === "diff") {
       opts.subcommand = "diff"
       // 다음 인자가 ".." 을 포함하면 범위 인자로 소비한다; 아니면 소비하지 않는다 (경로 등)
       if (args[i + 1]?.includes("..")) opts.subArg = args[++i]
-    } else if (arg === "--target" && args[i + 1]) {
-      opts.target = args[++i]
-    } else if (arg === "status") {
+    } else if (opts.subcommand === undefined && arg === "status") {
       opts.subcommand = "status"
-    } else if (arg === "update") {
+    } else if (opts.subcommand === undefined && arg === "update") {
       opts.subcommand = "update"
-    } else if (!arg?.startsWith("-")) {
+    } else {
       opts.path = resolve(arg ?? process.cwd())
     }
     i++
@@ -232,7 +235,8 @@ async function resolveMainRef(gitRoot: string): Promise<string> {
     ["git", "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin"],
     { cwd: gitRoot, stdout: "pipe", stderr: "ignore" },
   )
-  const headProc = Bun.spawn(["git", "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD"], {
+  // --short 는 같은 이름의 local branch 가 있으면 `remotes/origin/…` 처럼 모양이 바뀐다 — 전체 ref 를 읽는다
+  const headProc = Bun.spawn(["git", "symbolic-ref", "-q", "refs/remotes/origin/HEAD"], {
     cwd: gitRoot,
     stdout: "pipe",
     stderr: "ignore",
@@ -252,9 +256,10 @@ async function resolveMainRef(gitRoot: string): Promise<string> {
       origin.add(ref.slice("refs/remotes/origin/".length))
   }
 
-  // symbolic-ref 의 출력은 "origin/main" 형태 — "origin/" 을 떼면 브랜치명이 된다
-  const short = headText.trim()
-  const originHeadTarget = short.startsWith("origin/") ? short.slice("origin/".length) : undefined
+  // 출력은 "refs/remotes/origin/main" — graph(snapshot.ts)처럼 접두사를 떼면 브랜치명이 된다
+  const full = headText.trim()
+  const ORIGIN = "refs/remotes/origin/"
+  const originHeadTarget = full.startsWith(ORIGIN) ? full.slice(ORIGIN.length) : undefined
 
   const mainName = pickMainBranch(local, origin, originHeadTarget)
   const ref = resolveBranchRef(mainName, {

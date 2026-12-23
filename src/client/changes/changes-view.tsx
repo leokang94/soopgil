@@ -19,7 +19,6 @@ import {
   parseDiff,
 } from "../../shared/diff.ts"
 import { buildTree, visibleOrder } from "../../shared/filetree.ts"
-import { pickInitialTarget } from "../../shared/initial-target.ts"
 import {
   commentAnchorRowId,
   makeComment,
@@ -149,9 +148,8 @@ export function ChangesView(props: ChangesViewProps) {
     () => targets(),
     (loaded) => {
       if (urlTargetApplied || !props.urlTargetId || loaded.length === 0) return
-      const ids = new Set(loaded.map((t) => t.id))
-      const chosen = pickInitialTarget(props.urlTargetId, ids, localStorage.getItem(TARGET_KEY))
-      if (chosen === props.urlTargetId) setTargetId(chosen)
+      // 목록에 없는 id 를 고르면 select 에 맞는 option 이 없고 Send 가 없는 대상으로 간다
+      if (loaded.some((t) => t.id === props.urlTargetId)) setTargetId(props.urlTargetId)
       urlTargetApplied = true
     },
   )

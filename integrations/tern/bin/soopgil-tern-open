@@ -20,6 +20,8 @@ esc=$(printf '%s' "$url" | sed 's/\\/\\\\/g; s/"/\\"/g')
 # profile null: agent 전용이 아닌 공용 website data store — 사용자가 연 browser block 과 같다
 out=$(tern browser "{\"op\":\"open\",\"owner\":$TERN_PANE,\"url\":\"$esc\",\"how\":\"over\",\"profile\":null}") || fallback
 block=$(printf '%s' "$out" | sed -n 's/.*"block":\([0-9][0-9]*\).*/\1/p')
-# 스크립트로 연 block 은 driven 상태로 남는다 — 사용자 것으로 돌려준다
-[ -n "$block" ] && tern browser "{\"op\":\"release\",\"block\":$block}" >/dev/null
-exit 0
+# 스크립트로 연 block 은 driven 상태로 남는다 — 사용자 것으로 돌려준다. page 는 이미 열렸으니 OS opener 로 다시 열지 않고 알리기만 한다
+if [ -z "$block" ] || ! tern browser "{\"op\":\"release\",\"block\":$block}" >/dev/null; then
+  echo "soopgil-tern-open: browser block${block:+ $block} 을 사용자에게 넘기지 못함: $out" >&2
+  exit 1
+fi

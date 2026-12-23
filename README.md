@@ -73,7 +73,8 @@ tern plugin install github.com/leokang94/soopgil/integrations/tern
 | `plugin.soopgil.open_mode` |             | Default location: **new tab** (default), **new pane** beside the focused one, default browser |
 | `plugin.soopgil.pop_out`   |             | Reopens the focused soopgil block's page in the default browser                               |
 
-- A soopgil block already showing the same page (repo, view, rev or range) is focused instead of opening another. A page left on an old server port (after an upgrade) is reloaded with the new URL.
+- A soopgil block already showing the same page (repo, view, rev or range, and review target) is focused instead of opening another. A page left on an old server port (after an upgrade) is never reloaded, since that would drop its unsent review queue. A new block opens next to it instead.
+- Remote-host panes are refused, because soopgil only opens repos on this machine.
 - When the focused pane, or another pane in its tab, runs a coding agent, the page opens with that agent preselected as the review target (`--target tern:<pane>`; needs the soopgil `tern` plugin enabled).
 - Rebind in Tern's `settings.json`, e.g. `"keybinds": {"cmd+shift+g": "plugin.soopgil.graph"}`.
 - Default browser means soopgil's own `open` command.

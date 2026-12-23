@@ -115,7 +115,13 @@ local function open_block(cx, owner: number, url: string, mode: Mode)
 				cx1:toast("error", "soopgil: browser block 을 열지 못함", why)
 				return
 			end
-			cx1.browser:call({ op = "release", block = block })
+			-- release 가 실패하면 block 이 스크립트 제어(driven) 상태로 남는다 — 조용히 넘기지 않는다
+			cx1.browser:call({ op = "release", block = block }):next(function(rel, rerr, cx2)
+				if cx2 and (rel == nil or rel.error) then
+					local why = if rel and rel.error then rel.error.message else tostring(rerr)
+					cx2:toast("warning", "soopgil: browser block 을 사용자에게 넘기지 못함", why)
+				end
+			end)
 			-- browser op 에는 새 tab 배치가 없다 — 옆에 연 뒤 새 tab 으로 옮긴다.
 			if mode == "tab" then
 				cx1.layout:move_to_new_tab(block)
@@ -167,18 +173,23 @@ local function open_request(req: Request, mode: Mode)
 			if cx1 == nil then
 				return
 			end
+			local stale = false
 			for _, b in (res and res.ok and res.ok.blocks) or {} do
 				local have = soopgil_query(b.url)
-				if have and same_page(have, want) then
-					-- soopgil update 등으로 서버가 바뀌면 옛 port 의 page 는 죽어 있다 — 새 URL 로 다시 싣는다.
-					if port_of(b.url) ~= port_of(url) then
-						cx1.browser:call({ op = "goto", block = b.block, url = url })
+				-- review target 이 다르면 다른 page 로 본다 — 기존 page 의 선택을 바꾸려면 다시 실어야 하고, 그러면 미전송 review 가 사라진다
+				if have and same_page(have, want) and have.target == want.target then
+					if port_of(b.url) == port_of(url) then
+						cx1.layout:focus(b.block)
+						return
 					end
-					cx1.layout:focus(b.block)
-					return
+					-- soopgil update 등으로 서버가 바뀐 page 는 죽어 있지만 미전송 review 가 남아 있을 수 있다 — 덮어쓰지 않는다
+					stale = true
 				end
 			end
 			open_block(cx1, req.owner, url, mode)
+			if stale then
+				cx1:toast("info", "soopgil 서버가 바뀌어 새 block 으로 열었습니다", "이전 block 은 남겨 두었습니다 — 미전송 review 를 옮긴 뒤 닫으세요")
+			end
 		end)
 	end)
 end
@@ -189,6 +200,11 @@ local function with_request(cx, args: { string }, cb: (req: Request, cx: any) ->
 	local focus = cx.session:focused()
 	if focus == nil then
 		cx:toast("warning", "soopgil: 포커스된 pane 이 없음")
+		return
+	end
+	-- soopgil 은 이 기계에서 돈다. remote host 의 pane cwd 는 그 host 의 경로라 같은 경로의 로컬 repo 를 잘못 열 수 있다
+	if cx.hosts:current().kind ~= "local" then
+		cx:toast("warning", "soopgil: remote host 의 pane 에서는 열 수 없음", "soopgil 은 이 기계의 repo 만 연다")
 		return
 	end
 	local target = agent_target(cx, focus)
@@ -211,9 +227,9 @@ local function with_request(cx, args: { string }, cb: (req: Request, cx: any) ->
 			cx1:toast("warning", "soopgil: repo 디렉터리를 알 수 없음", "git repo 안의 pane 에서 실행하세요")
 			return
 		end
-		-- soopgil 은 이 기계에서 돈다 — remote host pane 의 경로는 여기 없다.
+		-- worktree 를 지운 뒤 남은 shell 처럼 cwd 가 사라졌을 수 있다
 		if not tern.fs.exists(dir) then
-			cx1:toast("warning", "soopgil: 이 기계에 없는 디렉터리", dir)
+			cx1:toast("warning", "soopgil: 디렉터리가 없음", dir)
 			return
 		end
 		cb({ dir = dir, args = args, target = target, owner = focus }, cx1)
