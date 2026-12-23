@@ -10,11 +10,12 @@ import { type CommitRow, type RepoSnapshot, UNCOMMITTED } from "../shared/schema
 import type { SearchScope } from "../shared/search.ts"
 import { copyValue, matchesCommit, nextScope, scopeLabel, stepMatch } from "../shared/search.ts"
 import { viewLabel } from "../shared/selection.ts"
-import { fetchSnapshot, putSelection, runFetch } from "./api.ts"
+import { fetchSettings, fetchSnapshot, putSelection, runFetch, saveSettings } from "./api.ts"
 import { Picker } from "./branch-picker.tsx"
 import { ChangesView } from "./changes/changes-view.tsx"
 import { GraphList } from "./graph-list.tsx"
 import { SettingsPanel } from "./settings-panel.tsx"
+import { appearance, applyAppearance } from "./theme-state.ts"
 import "./app.css"
 
 // ── URL 파싱 ─────────────────────────────────────────────────────────────────
@@ -233,12 +234,46 @@ export function App() {
     },
   )
 
+  // ── 좁은 뷰포트 추적 ──────────────────────────────────────────────────────
+
+  const [isNarrow, setIsNarrow] = createSignal(false)
+
+  createEffect(
+    () => null,
+    () => {
+      const mq = window.matchMedia("(max-width: 900px)")
+      setIsNarrow(mq.matches)
+      const handler = (e: MediaQueryListEvent) => setIsNarrow(e.matches)
+      mq.addEventListener("change", handler)
+      onCleanup(() => mq.removeEventListener("change", handler))
+    },
+  )
+
+  // 좁은 뷰포트에서 pane 이 열리면 graph 를 자동으로 숨긴다
+  // wide 로 돌아와도 자동 복구 안 함 — 명시적 Expand/Collapse 로 제어
+  createEffect(paneOpen, (open) => {
+    if (open && isNarrow()) setShowGraph(false)
+  })
+
   // ── 토스트 ─────────────────────────────────────────────────────────────────
 
   function showToast(msg: string) {
     setToast(msg)
     clearTimeout(toastTimer)
     toastTimer = window.setTimeout(() => setToast(null), 2000)
+  }
+
+  // ── appearance 토글 (t 키) ─────────────────────────────────────────────────
+  // 화면은 바로 바꾸고 config 저장은 뒤에서 한다 — 키 반응이 서버 왕복을 기다리지 않는다
+  const NEXT_APPEARANCE = { system: "light", light: "dark", dark: "system" } as const
+  function cycleAppearance() {
+    const next = NEXT_APPEARANCE[appearance()]
+    applyAppearance(next)
+    showToast(`Appearance: ${next}`)
+    void (async () => {
+      const r = await runFetch(fetchSettings())
+      if (r.ok) await runFetch(saveSettings({ ...r.data.settings, appearance: next }))
+    })()
   }
 
   // ── 검색 ───────────────────────────────────────────────────────────────────
@@ -444,6 +479,10 @@ export function App() {
             e.preventDefault()
             setSettingsOpen(true)
             break
+          case "t":
+            e.preventDefault()
+            cycleAppearance()
+            break
           case "b":
             e.preventDefault()
             openPickerOverlay()
@@ -503,6 +542,15 @@ export function App() {
         </Show>
         <button type="button" class="btn" onClick={openPickerOverlay}>
           Branches
+        </button>
+        <button
+          type="button"
+          class="btn btn-quiet"
+          aria-label="Cycle appearance"
+          title="t — appearance: system → light → dark"
+          onClick={cycleAppearance}
+        >
+          {appearance() === "light" ? "☀︎" : appearance() === "dark" ? "☽" : "◑"}
         </button>
         <button
           type="button"
@@ -599,7 +647,7 @@ export function App() {
 
         <Show when={paneOpen() && changesTarget()}>
           {(target) => (
-            <div style={{ flex: "1", "min-width": "0", overflow: "hidden" }}>
+            <div class="cv-wrap">
               <ChangesView
                 root={root}
                 target={target()}
@@ -615,6 +663,7 @@ export function App() {
                 expanded={!showGraph()}
                 onToggleExpand={() => setShowGraph(!showGraph())}
                 onOpenSettings={() => setSettingsOpen(true)}
+                onCycleAppearance={cycleAppearance}
               />
             </div>
           )}

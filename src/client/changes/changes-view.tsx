@@ -1,7 +1,7 @@
 // Changes view — 파일 목록·diff·작업 트리 조작(M4)·review(M5).
 // 키 입력은 이 pane 안에서 끝낸다: graph 의 전역 키(j/k/b/f …)와 겹치지 않게 propagation 을 막는다
 import type { Effect } from "effect"
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import type {
   ChangeFile,
   ChangeGroup,
@@ -53,6 +53,9 @@ import { type FileGroup, FileList, type FilesMode } from "./file-list.tsx"
 import "./changes.css"
 
 const MODE_KEY = "soopgil.diffMode"
+// 파일 목록이 diff 위로 쌓이는 폭(changes.css 의 @container 720px)에서는 split 의 두 절반이 코드를 담지 못한다 —
+// 그 동안만 저장된 선택과 관계없이 unified 로 그린다. 넓은 화면의 기존 동작은 바꾸지 않는다
+const SPLIT_MIN_WIDTH = 720
 const TARGET_KEY = "soopgil.reviewTarget"
 // 파일 전체를 context 로 받아 숨은 줄을 펼칠 때 쓴다
 const WHOLE_FILE = 999_999
@@ -87,6 +90,7 @@ export interface ChangesViewProps {
   readonly onToggleExpand: () => void
   // pane 이 키를 삼키므로(stopPropagation) 설정 메뉴 단축키를 App 으로 넘긴다
   readonly onOpenSettings: () => void
+  readonly onCycleAppearance: () => void
 }
 
 interface PatchState {
@@ -146,6 +150,11 @@ export function ChangesView(props: ChangesViewProps) {
     new Map(),
   )
 
+  // 컨테이너 너비 추적 — split 모드 자동 폴백에 쓴다
+  const [cvWidth, setCvWidth] = createSignal(800)
+  // 좁은 뷰에서 사이드바 접기
+  const [sideCollapsed, setSideCollapsed] = createSignal(false)
+
   // 초기 모드를 config 에서 한 번 읽는다 — 이후 변경은 세션 메모리에만 남는다
   void runFetch(fetchClientConfig()).then((result) => {
     if (result.ok) setFilesMode(result.data.files)
@@ -155,6 +164,21 @@ export function ChangesView(props: ChangesViewProps) {
   const files = () => snap()?.files ?? []
   const current = createMemo(() => files().find((f) => f.id === selectedId()) ?? null)
   const repoName = () => props.root.split("/").at(-1) ?? props.root
+
+  // pane 이 마운트된 뒤 너비를 추적한다 — pane ref 는 JSX return 에서 설정되므로 의존성 없는 effect 로 감싼다
+  createEffect(
+    () => null,
+    () => {
+      setCvWidth(pane.clientWidth)
+      const ro = new ResizeObserver(() => setCvWidth(pane.clientWidth))
+      ro.observe(pane)
+      onCleanup(() => ro.disconnect())
+    },
+  )
+
+  // localStorage 의 선택은 그대로 두고, 좁은 동안만 unified 로 그린다
+  const splitBlocked = createMemo(() => cvWidth() < SPLIT_MIN_WIDTH)
+  const effectiveMode = () => (splitBlocked() ? "unified" : mode())
 
   const groups = createMemo<readonly FileGroup[]>(() =>
     groupFiles(files()).map((g) => ({ ...g, label: GROUP_LABEL[g.group] })),
@@ -574,6 +598,12 @@ export function ChangesView(props: ChangesViewProps) {
         moveHunk(-1)
         break
       case "u": {
+        if (splitBlocked()) {
+          props.toast(
+            `Split 은 ${SPLIT_MIN_WIDTH}px 이상에서 쓸 수 있다 (지금 ${Math.round(cvWidth())}px)`,
+          )
+          break
+        }
         const next = mode() === "unified" ? "split" : "unified"
         setMode(next)
         localStorage.setItem(MODE_KEY, next)
@@ -603,6 +633,9 @@ export function ChangesView(props: ChangesViewProps) {
         break
       case ",":
         props.onOpenSettings()
+        break
+      case "t":
+        props.onCycleAppearance()
         break
       case "Escape":
         if (query()) {
@@ -647,7 +680,20 @@ export function ChangesView(props: ChangesViewProps) {
       }}
       onKeyDown={onKeyDown}
     >
-      <div class="cv-side">
+      <div class={`cv-side${sideCollapsed() ? " cv-side-collapsed" : ""}`}>
+        {/* 좁은 뷰에서만 표시되는 사이드바 접기 토글 (CSS display:none → flex) */}
+        <div class="cv-side-toggle-bar">
+          <span>Files</span>
+          <button
+            type="button"
+            class="btn btn-quiet"
+            aria-expanded={sideCollapsed() ? "false" : "true"}
+            aria-label={sideCollapsed() ? "Show file list" : "Hide file list"}
+            onClick={() => setSideCollapsed(!sideCollapsed())}
+          >
+            {sideCollapsed() ? "▶" : "▼"}
+          </button>
+        </div>
         <Show when={isWorking()}>
           <div class="cv-commit">
             <textarea
@@ -791,15 +837,16 @@ export function ChangesView(props: ChangesViewProps) {
           <button
             type="button"
             class="btn"
-            aria-pressed={mode() === "split" ? "true" : "false"}
+            aria-pressed={effectiveMode() === "split" ? "true" : "false"}
+            disabled={splitBlocked()}
+            title={splitBlocked() ? `Split 은 ${SPLIT_MIN_WIDTH}px 이상에서 쓸 수 있다` : "u"}
             onClick={() => {
               const next = mode() === "unified" ? "split" : "unified"
               setMode(next)
               localStorage.setItem(MODE_KEY, next)
             }}
-            title="u"
           >
-            {mode() === "unified" ? "Split" : "Unified"}
+            {effectiveMode() === "unified" ? "Split" : "Unified"}
           </button>
           <button type="button" class="btn btn-quiet" aria-label="Close" onClick={props.onClose}>
             ✕
@@ -863,7 +910,7 @@ export function ChangesView(props: ChangesViewProps) {
               fallback={
                 <DiffView
                   rows={rows()}
-                  mode={mode()}
+                  mode={effectiveMode()}
                   onSelectRange={(anchor, focus) => setSel({ anchor, focus })}
                   selected={selected()}
                   matches={matches()}

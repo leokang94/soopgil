@@ -24,6 +24,12 @@ The name means "forest path". The graph is drawn as a hiking trail map. Each lan
 
 ## Color (OKLCH, `src/client/theme.css` is the source of truth)
 
+All color tokens use `light-dark(lightValue, darkValue)`. Switching appearance only changes `color-scheme` on `:root` via `data-appearance`; no token block is duplicated. `data-theme` on `<html>` selects the palette; `data-appearance` selects the mode. Both are injected by the server on first paint and updated live by the client.
+
+### Palettes
+
+**Forest** (default) — trail-map greens and survey-paper cream. Identity: calm, grounded, forest floor dark / sage-paper light.
+
 | Role                  | Dark                           | Light                       |
 | --------------------- | ------------------------------ | --------------------------- |
 | bg                    | `0.185 0.012 160` forest floor | `0.982 0.004 140` map paper |
@@ -36,9 +42,17 @@ The name means "forest path". The graph is drawn as a hiking trail map. Each lan
 | accent (blaze orange) | `0.760 0.160 60`               | `0.600 0.170 50`            |
 | add / del / warn      | green 145 / red 25 / ochre 85  | same hues, darker           |
 
-**Lanes** are the trail paints: vermilion, yellow, ultramarine, leaf, plum, teal, birch and moss, exposed as `--lane-0` … `--lane-7`. The accent is reserved for focus rings, the primary action and the HEAD chip. It is never used as a lane colour.
+Dark is designed, not inverted. Surfaces step up in lightness and accents are desaturated slightly.
 
-Theme follows `prefers-color-scheme`. Dark is designed, not inverted. Surfaces step up in lightness and accents are desaturated slightly.
+**Contrast** — same forest hues, maximized contrast (fg ≥ 7:1 against bg). Near-black dark background, near-white light background. Accent and semantic colors are more saturated so meaning reads without color calibration.
+
+**Dracula** — dark: official Dracula Classic palette (`#282a36` bg, `#f8f8f2` fg, purple accent `#bd93f9`, source: draculatheme.com/spec). Light: official Alucard Classic palette (`#fffbeb` bg, `#1f1f1f` fg, purple accent `#644ac9`, source: draculatheme.com/spec). All hex values converted precisely to `oklch()` — no hex in CSS.
+
+All three palettes expose `--lane-0` … `--lane-7` trail paints. Forest lanes: vermilion, yellow, ultramarine, leaf, plum, teal, birch, moss. Dracula lanes: mapped from Dracula accents (red, yellow, comment-blue, green, pink, cyan, orange, purple).
+
+### Code syntax (`@font-palette-values`)
+
+Geist Mono Highlight uses `@font-palette-values` rules — `var()` is not allowed inside them. One light and one dark palette is declared per theme: `--forest-code-dark`, `--forest-code-light`, `--contrast-code-dark`, `--contrast-code-light`, `--dracula-code-dark`, `--dracula-code-light`. The active palette is selected into `--code-palette` via `[data-theme]` + `[data-appearance]` + `@media (prefers-color-scheme)` rules. Dracula mapping: comment=comment, string=yellow, number=purple, keyword=pink, type=cyan, function=green, constant=purple, plain=fg.
 
 ## Tokens
 
@@ -73,6 +87,14 @@ Theme follows `prefers-color-scheme`. Dark is designed, not inverted. Surfaces s
   - Native `select` keeps its semantics but is restyled.
   - All targets are at least 24px tall.
   - Focus is a visible 2px accent ring (`:focus-visible`).
+- **Responsive layout**:
+  - The Changes view's wrapper has `container-type: inline-size`. Below 720px of its own width, it stacks: the sidebar goes on top at up to 45% height and scrolls as one block, with a sticky Files toggle that collapses it, and the diff goes below. This also fires inside a Tern side pane or the graph split on a wide desktop.
+  - At that same width, split diff falls back to unified and the Split button is disabled. The stored preference is never overwritten.
+  - At a viewport of 900px or less, the app shell shows one pane at a time: opening a commit hides the graph, and closing restores it.
+  - Graph rows hide author and date when the graph pane is narrower than 440px. The 38% pane on a 1280px desktop keeps them.
+  - Header labels truncate instead of wrapping.
+  - The branch picker and other overlays use `min(..., 100vw − margin)`.
+- **Touch**: on `(pointer: coarse)` devices the review `+` gutter button is always visible (not hover-only) and all interactive targets meet a 36px minimum height. File rows, directory rows, and composer action buttons enlarge on coarse pointers; desktop density is unchanged.
 
 ## Slop audit
 
@@ -83,3 +105,5 @@ Theme follows `prefers-color-scheme`. Dark is designed, not inverted. Surfaces s
 
 - 2026-12-20: initial system (trail map, blaze markers, SUIT + Commit Mono, OKLCH dual theme).
 - 2026-12-22: GUI branch picker, files tree, independent split scroll, inline review threads; Shiki replaced by Geist Mono Highlight.
+- 2026-12-24: responsive layout (container queries, narrow app-shell, graph-pane column hiding) and touch affordances (gutter button always visible, 36px coarse targets).
+- 2026-12-24: three-palette theme system (forest / contrast / dracula+alucard); `light-dark()` token mechanism; `data-theme` + `data-appearance` server injection; `t` key cycles appearance; Settings panel Theme + Appearance fieldsets.

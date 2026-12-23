@@ -301,7 +301,13 @@ export const clientConfigRoute: Effect.Effect<Response, never, ConfigService> = 
     const cfg = yield* ConfigService
     const config = yield* cfg.get()
     const encodeClientConfig = Schema.encodeSync(ClientConfigSchema)
-    return Response.json(encodeClientConfig({ files: config.files }))
+    return Response.json(
+      encodeClientConfig({
+        files: config.files,
+        theme: config.theme,
+        appearance: config.appearance,
+      }),
+    )
   },
 )
 

@@ -7,6 +7,7 @@ import type { Settings } from "../../shared/schemas.ts"
 
 // 설정 메뉴가 고치는 값과 같은 모양이다 — plugins(내장 이름 또는 절대 경로), open(브라우저 opener),
 // files(파일 목록 기본 보기), editor(파일을 여는 URL·명령 템플릿)
+// theme(팔레트), appearance(밝기 모드)
 export type SoopgilConfig = Settings
 
 export const DEFAULT_CONFIG: SoopgilConfig = {
@@ -14,6 +15,8 @@ export const DEFAULT_CONFIG: SoopgilConfig = {
   open: process.platform === "darwin" ? ["open"] : ["xdg-open"],
   files: "tree",
   editor: DEFAULT_EDITOR,
+  theme: "forest",
+  appearance: "system",
 }
 
 export function configPath(): string {
@@ -40,6 +43,14 @@ export function parseConfig(raw: unknown): SoopgilConfig {
         : editorList && editorList.length > 0
           ? editorList
           : DEFAULT_CONFIG.editor,
+    theme:
+      r.theme === "contrast" || r.theme === "dracula" || r.theme === "forest"
+        ? r.theme
+        : DEFAULT_CONFIG.theme,
+    appearance:
+      r.appearance === "light" || r.appearance === "dark" || r.appearance === "system"
+        ? r.appearance
+        : DEFAULT_CONFIG.appearance,
   }
 }
 

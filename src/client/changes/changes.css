@@ -10,6 +10,15 @@
   background: var(--bg);
 }
 
+/* .cv-wrap: app-shell 이 씌우는 래퍼 — .cv 의 부모이므로 컨테이너 쿼리 기준이 된다
+   자식 요소(.cv)는 자신을 쿼리할 수 없어 부모에 container-type 을 올린다 */
+.cv-wrap {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  container-type: inline-size;
+}
+
 /* ── 파일 목록 사이드바 ── */
 .cv-side {
   width: 300px;
@@ -598,4 +607,77 @@
 .btn-danger-solid:hover:not(:disabled) {
   background: color-mix(in oklch, var(--del) 85%, var(--fg));
   color: var(--bg);
+}
+
+/* 넓은 뷰에서는 토글 바 숨김 */
+.cv-side-toggle-bar {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--sp-1) var(--sp-2);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: var(--fs-1);
+}
+
+/* ── 반응형: Changes 컨테이너 너비 720px 미만 → 세로 스택 ── */
+@container (max-width: 720px) {
+  .cv {
+    flex-direction: column;
+  }
+
+  /* 사이드바: 가로 전체 폭, 최대 45% 높이. commit 박스·파일 목록·review 가 이 높이를 나눠 갖으면
+     파일 목록이 몇 줄밖에 안 남는다 — 사이드바 전체를 한 덩어리로 스크롤한다 */
+  .cv-side {
+    width: 100%;
+    flex: none;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+    max-height: 45%;
+    overflow-y: auto;
+  }
+  .cv-files {
+    flex: none;
+    overflow-y: visible;
+  }
+
+  /* 접힌 사이드바: 토글 바만 남긴다 */
+  .cv-side-collapsed > :not(.cv-side-toggle-bar) {
+    display: none;
+  }
+
+  /* 토글 바: 좁은 뷰에서만 보이고, 사이드바를 스크롤해도 위에 남는다 */
+  .cv-side-toggle-bar {
+    display: flex;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--bg);
+  }
+
+  .cv-review {
+    max-height: none;
+  }
+}
+
+/* ── 터치: gutter + 버튼 항상 보임, 타깃 최소 36px ── */
+/* hover 없는 장치에서는 항상 표시해야 접근 가능하다 */
+@media (hover: none) {
+  .dl .dl-plus,
+  .dh .dl-plus {
+    display: flex;
+    opacity: 0.7;
+    width: 28px;
+    height: 28px;
+  }
+}
+
+/* 굵은 포인터(손가락): 최소 타깃 36px */
+@media (pointer: coarse) {
+  .dv-block .dv-composer-row .btn,
+  .dv-block .dv-card-row .btn {
+    min-height: 36px;
+    padding: 0 var(--sp-2);
+  }
 }

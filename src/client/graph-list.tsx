@@ -19,6 +19,9 @@ import { laneColor } from "./colors.ts"
 import "./app.css"
 
 export const ROW_H = 28 // px, 그래프 행 높이 (DESIGN.md 기준 28px)
+// 터치 타깃 최소 36px — CSS min-height 는 inline height style 에 지므로 JS 에서 직접 올린다.
+// 포인터 종류는 세션 중 고정이므로 모듈 초기화 시 한 번만 확인한다.
+const rowH = window.matchMedia("(pointer: coarse)").matches ? 36 : ROW_H
 const LANE_W = 16 // px, 레인 너비
 const OVERSCAN = 8 // 가시 범위 외 미리 렌더링할 행 수
 
@@ -337,11 +340,11 @@ export function GraphList(props: GraphListProps) {
     },
   )
 
-  const totalH = () => props.graph.rows.length * ROW_H
+  const totalH = () => props.graph.rows.length * rowH
 
-  const startIdx = () => Math.max(0, Math.floor(scrollTop() / ROW_H) - OVERSCAN)
+  const startIdx = () => Math.max(0, Math.floor(scrollTop() / rowH) - OVERSCAN)
   const endIdx = () =>
-    Math.min(props.graph.rows.length, Math.ceil((scrollTop() + containerH()) / ROW_H) + OVERSCAN)
+    Math.min(props.graph.rows.length, Math.ceil((scrollTop() + containerH()) / rowH) + OVERSCAN)
 
   // 가시 범위 index 목록 — 원시값으로 keying 해야 스크롤 시 겹치는 행의 DOM 이 재사용된다
   const visibleIdx = createMemo(() => {
@@ -355,11 +358,11 @@ export function GraphList(props: GraphListProps) {
     () => props.cursorIdx,
     (idx) => {
       if (idx < 0 || !containerRef) return
-      const rowTop = idx * ROW_H
-      const rowBottom = rowTop + ROW_H
+      const rowTop = idx * rowH
+      const rowBottom = rowTop + rowH
       const st = containerRef.scrollTop
       const ch = containerRef.clientHeight
-      const pad = ROW_H * 3
+      const pad = rowH * 3
       if (rowTop < st + pad) {
         containerRef.scrollTop = Math.max(0, rowTop - pad)
         setScrollTop(containerRef.scrollTop)
@@ -373,7 +376,7 @@ export function GraphList(props: GraphListProps) {
   function handleScroll(e: Event) {
     const el = e.currentTarget as HTMLDivElement
     setScrollTop(el.scrollTop)
-    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < ROW_H * 15
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < rowH * 15
     if (nearBottom && !props.loadingMore && props.hasMore) props.onScrollNearBottom()
   }
 
@@ -431,8 +434,8 @@ export function GraphList(props: GraphListProps) {
               <div
                 class={rowClass()}
                 style={{
-                  top: `${globalIdx * ROW_H}px`,
-                  height: `${ROW_H}px`,
+                  top: `${globalIdx * rowH}px`,
+                  height: `${rowH}px`,
                 }}
                 onClick={() => {
                   const c = commit()
