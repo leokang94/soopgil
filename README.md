@@ -24,13 +24,14 @@ From source: `bun install && bun run build` produces `dist/soopgil`.
 ```bash
 soopgil [path]          # open the graph for the repo at path (default: cwd)
 soopgil show <rev>      # open changes for one commit
-soopgil diff <a>..<b>   # open a range comparison
+soopgil diff [<a>..<b>] # open a range comparison; without a range, defaults to <main>...HEAD
 soopgil status          # open working tree changes
 soopgil update          # upgrade to the latest release (brew installs); the running server is replaced on next launch
 
 # Flags
 --no-open               # print the URL instead of opening a browser
 --port <n>              # use a specific port (default: random)
+--target <id>           # pre-select a review target in the UI (e.g. tern:5)
 --version               # print the version
 ```
 
@@ -50,6 +51,45 @@ One server per user; a second `soopgil` invocation reuses the running server. Af
 Example: `{"plugins": ["herdr"], "files": "flat", "editor": ["code", "-g", "{path}:{line}:{col}"]}`
 
 Any app that handles `vscode://file/…:L:C` links works with the default, e.g. a URL handler that forwards them to a running nvim.
+
+## Tern
+
+Tern users get two halves that work together:
+
+- **soopgil plugin `tern`** (`"plugins": ["tern"]` in the config): coding agents running in Tern panes become review targets.
+- **Tern plugin package** in `integrations/tern/`: soopgil commands in Tern's palette (⌘K) and keymap, opening soopgil in Tern browser blocks.
+
+```bash
+tern plugin install github.com/leokang94/soopgil/integrations/tern
+```
+
+| Command (action)           | Default key | Does                                                                                          |
+| -------------------------- | ----------- | --------------------------------------------------------------------------------------------- |
+| `plugin.soopgil.graph`     | ⌃⌘G         | Git graph of the focused pane's repo (on a soopgil block: that block's repo)                  |
+| `plugin.soopgil.status`    | ⌃⌘S         | Working tree changes                                                                          |
+| `plugin.soopgil.show`      |             | Asks for a rev (default `HEAD`)                                                               |
+| `plugin.soopgil.diff`      |             | Asks for a range; empty means `<main>...HEAD`                                                 |
+| `plugin.soopgil.open_in`   |             | Graph in a location chosen for this time only                                                 |
+| `plugin.soopgil.open_mode` |             | Default location: **new tab** (default), **new pane** beside the focused one, default browser |
+| `plugin.soopgil.pop_out`   |             | Reopens the focused soopgil block's page in the default browser                               |
+
+- A soopgil block already showing the same page (repo, view, rev or range) is focused instead of opening another. A page left on an old server port (after an upgrade) is reloaded with the new URL.
+- When the focused pane, or another pane in its tab, runs a coding agent, the page opens with that agent preselected as the review target (`--target tern:<pane>`; needs the soopgil `tern` plugin enabled).
+- Rebind in Tern's `settings.json`, e.g. `"keybinds": {"cmd+shift+g": "plugin.soopgil.graph"}`.
+- Default browser means soopgil's own `open` command.
+
+To make `soopgil` typed in a Tern terminal open in place of that pane (the shell comes back when the page closes), point `open` at the bundled opener. Outside Tern, and for non-http URLs such as editor links, it falls back to the OS opener:
+
+```json
+{
+  "open": [
+    "sh",
+    "/Users/you/Library/Application Support/Tern/plugins/soopgil/bin/soopgil-tern-open"
+  ]
+}
+```
+
+`tern plugin dir` prints the plugins folder on other platforms.
 
 ## Development
 

@@ -1,0 +1,7 @@
+schema = 1
+id = "soopgil"
+name = "soopgil"
+version = "0.1.0"
+description = "soopgil git graph·changes 를 Tern browser block 으로 연다"
+icon = "branch"
+window = "window.luau"

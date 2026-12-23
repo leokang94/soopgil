@@ -1,0 +1,357 @@
+-- soopgil window half: palette command·keymap 으로 soopgil 을 Tern browser block 에 연다.
+-- soopgil 서버는 사용자당 하나라 CLI(`soopgil --no-open`)가 URL 만 찍고 끝난다 — 그 URL 을 어디에 열지만 여기서 정한다.
+
+local MODE_KEY = "open_mode"
+
+type Mode = "tab" | "pane" | "browser"
+
+local MODES: { Mode } = { "tab", "pane", "browser" }
+local MODE_LABEL: { [string]: string } = {
+	tab = "New tab",
+	pane = "New pane (beside)",
+	browser = "Default browser",
+}
+
+-- 기본은 새 탭이다. kv 에 남은 값만 따르고, 모르는 값은 기본으로 돌린다.
+local function current_mode(): Mode
+	local m = tern.kv.get(MODE_KEY)
+	return if m == "pane" or m == "browser" then m else "tab"
+end
+
+local function last_line(s: string): string
+	local last = ""
+	for line in string.gmatch(s, "[^\n]+") do
+		last = line
+	end
+	return last
+end
+
+-- ── soopgil URL ─────────────────────────────────────────────────────
+
+local function decode(s: string): string
+	s = string.gsub(s, "+", " ")
+	return (string.gsub(s, "%%(%x%x)", function(h)
+		return string.char(tonumber(h, 16) :: number)
+	end))
+end
+
+local function query(u: string): { [string]: string }
+	local q = {}
+	local s = string.match(u, "%?([^#]*)") or ""
+	for k, v in string.gmatch(s, "([^&=]+)=([^&]*)") do
+		q[decode(k)] = decode(v)
+	end
+	return q
+end
+
+-- soopgil 은 127.0.0.1 에만 붙고 URL 에 root 가 있다. 첫 로드 뒤 토큰(t=)은 쿠키로 옮겨져 URL 에서 빠진다.
+local function soopgil_query(u: string?): { [string]: string }?
+	if u == nil or not string.match(u, "^http://127%.0%.0%.1:%d+/") then
+		return nil
+	end
+	local q = query(u)
+	return if q.root then q else nil
+end
+
+local function port_of(u: string): string?
+	return string.match(u, "^http://[^/:]+:(%d+)")
+end
+
+-- 같은 repo 의 같은 화면(graph / show rev / diff range / status)이면 같은 block 으로 본다.
+local function same_page(a: { [string]: string }, b: { [string]: string }): boolean
+	return a.root == b.root and a.view == b.view and a.rev == b.rev and a.range == b.range
+end
+
+-- URL 의 view 를 CLI 인자로 되돌린다 — 이미 열린 page 를 다른 곳에서 다시 열 때 쓴다.
+local function view_args(q: { [string]: string }): { string }
+	if q.view == "show" and q.rev then
+		return { "show", q.rev }
+	elseif q.view == "diff" and q.range then
+		return { "diff", q.range }
+	elseif q.view == "status" then
+		return { "status" }
+	end
+	return {}
+end
+
+-- ── 대상 pane ───────────────────────────────────────────────────────
+
+local function pane_id(n: number): string
+	return string.format("%.0f", n)
+end
+
+-- review 대상: 명령을 실행한 pane 이 coding agent 면 그것, 아니면 같은 tab 의 첫 agent.
+-- soopgil 의 tern review plugin 과 같은 기준(model 또는 omp_session_file 이 있는 agent)이고 id 도 같은 `tern:<pane>` 이다.
+local function agent_target(cx, focus: number): string?
+	local tab = cx.session:tab_of(focus)
+	local found: string? = nil
+	for _, a in cx.agents:list() do
+		if a.model ~= nil or a.omp_session_file ~= nil then
+			if a.pane == focus then
+				return "tern:" .. pane_id(a.pane)
+			end
+			if found == nil and tab ~= nil and cx.session:tab_of(a.pane) == tab then
+				found = "tern:" .. pane_id(a.pane)
+			end
+		end
+	end
+	return found
+end
+
+-- ── 열기 ────────────────────────────────────────────────────────────
+
+-- 스크립트로 연 block 은 "driven" 으로 남고 agent 용 website data store 를 쓴다.
+-- profile = null(공용 store) 로 열고 release 해서 사용자가 연 browser block 과 똑같이 만든다.
+local function open_block(cx, owner: number, url: string, mode: Mode)
+	cx.browser
+		:call({ op = "open", owner = owner, url = url, how = "beside", profile = tern.json.null })
+		:next(function(res, err, cx1)
+			if cx1 == nil then
+				return
+			end
+			local block = res and res.ok and res.ok.block
+			if block == nil then
+				local why = if res and res.error then res.error.message else tostring(err)
+				cx1:toast("error", "soopgil: browser block 을 열지 못함", why)
+				return
+			end
+			cx1.browser:call({ op = "release", block = block })
+			-- browser op 에는 새 tab 배치가 없다 — 옆에 연 뒤 새 tab 으로 옮긴다.
+			if mode == "tab" then
+				cx1.layout:move_to_new_tab(block)
+			end
+		end)
+end
+
+type Request = {
+	dir: string,
+	args: { string },
+	target: string?,
+	owner: number,
+}
+
+local function run_soopgil(req: Request, no_open: boolean, cb: (url: string, cx: any) -> ())
+	local argv = { "soopgil" }
+	for _, a in req.args do
+		table.insert(argv, a)
+	end
+	if req.target then
+		table.insert(argv, "--target")
+		table.insert(argv, req.target)
+	end
+	if no_open then
+		table.insert(argv, "--no-open")
+	end
+	tern.process.run(argv, { cwd = req.dir, timeout_ms = 15000 }, function(r, cx)
+		if cx == nil then
+			return
+		end
+		local url = string.match(r.stdout, "(https?://%S+)")
+		if r.status ~= 0 or url == nil then
+			cx:toast("error", "soopgil 실패", last_line(r.stderr .. r.stdout))
+			return
+		end
+		cb(url, cx)
+	end)
+end
+
+local function open_request(req: Request, mode: Mode)
+	-- 기본 브라우저는 soopgil 의 config "open" 명령을 그대로 따른다(Tern link 설정을 거치지 않는다).
+	if mode == "browser" then
+		run_soopgil(req, false, function() end)
+		return
+	end
+	run_soopgil(req, true, function(url, cx)
+		local want = soopgil_query(url) :: { [string]: string }
+		cx.browser:call({ op = "blocks" }):next(function(res, _err, cx1)
+			if cx1 == nil then
+				return
+			end
+			for _, b in (res and res.ok and res.ok.blocks) or {} do
+				local have = soopgil_query(b.url)
+				if have and same_page(have, want) then
+					-- soopgil update 등으로 서버가 바뀌면 옛 port 의 page 는 죽어 있다 — 새 URL 로 다시 싣는다.
+					if port_of(b.url) ~= port_of(url) then
+						cx1.browser:call({ op = "goto", block = b.block, url = url })
+					end
+					cx1.layout:focus(b.block)
+					return
+				end
+			end
+			open_block(cx1, req.owner, url, mode)
+		end)
+	end)
+end
+
+-- 명령을 실행한 자리에서 repo 디렉터리를 정한다. soopgil block 위라면 그 page 의 repo 를 그대로 쓴다.
+-- 콜백으로 넘기는 이유: browser block 의 URL 은 browser op 로만 읽을 수 있다.
+local function with_request(cx, args: { string }, cb: (req: Request, cx: any) -> ())
+	local focus = cx.session:focused()
+	if focus == nil then
+		cx:toast("warning", "soopgil: 포커스된 pane 이 없음")
+		return
+	end
+	local target = agent_target(cx, focus)
+	local pane = cx.session:pane(focus)
+	cx.browser:call({ op = "blocks" }):next(function(res, _err, cx1)
+		if cx1 == nil then
+			return
+		end
+		local dir: string? = nil
+		for _, b in (res and res.ok and res.ok.blocks) or {} do
+			if b.block == focus then
+				local q = soopgil_query(b.url)
+				dir = q and q.root
+			end
+		end
+		if dir == nil and pane and pane.cwd ~= "" then
+			dir = pane.cwd
+		end
+		if dir == nil then
+			cx1:toast("warning", "soopgil: repo 디렉터리를 알 수 없음", "git repo 안의 pane 에서 실행하세요")
+			return
+		end
+		-- soopgil 은 이 기계에서 돈다 — remote host pane 의 경로는 여기 없다.
+		if not tern.fs.exists(dir) then
+			cx1:toast("warning", "soopgil: 이 기계에 없는 디렉터리", dir)
+			return
+		end
+		cb({ dir = dir, args = args, target = target, owner = focus }, cx1)
+	end)
+end
+
+local function open_view(cx, args: { string }, mode: Mode?)
+	with_request(cx, args, function(req)
+		open_request(req, mode or current_mode())
+	end)
+end
+
+-- ── commands ────────────────────────────────────────────────────────
+
+local GROUP = "soopgil"
+
+tern.command({
+	id = "graph",
+	title = "soopgil: Open git graph",
+	description = "포커스된 pane 의 repo graph 를 연다. 같은 repo 의 soopgil block 이 있으면 그쪽으로 간다",
+	icon = "branch",
+	group = GROUP,
+	keys = { "cmd+ctrl+g" },
+	run = function(cx)
+		open_view(cx, {})
+	end,
+})
+
+tern.command({
+	id = "status",
+	title = "soopgil: Working tree changes",
+	description = "soopgil status — 커밋하지 않은 변경",
+	icon = "branch",
+	group = GROUP,
+	keys = { "cmd+ctrl+s" },
+	run = function(cx)
+		open_view(cx, { "status" })
+	end,
+})
+
+tern.command({
+	id = "show",
+	title = "soopgil: Show commit…",
+	description = "soopgil show <rev>",
+	icon = "branch",
+	group = GROUP,
+	run = function(cx)
+		cx:prompt({ value = "HEAD", placeholder = "rev (HEAD, sha, tag…)", icon = "branch" })
+			:next(function(rev, _err, cx1)
+				if cx1 == nil or rev == nil or rev == "" then
+					return
+				end
+				open_view(cx1, { "show", rev })
+			end)
+	end,
+})
+
+tern.command({
+	id = "diff",
+	title = "soopgil: Diff range…",
+	description = "soopgil diff <a>..<b> — 비우면 main...HEAD(이 브랜치의 변경)",
+	icon = "branch",
+	group = GROUP,
+	run = function(cx)
+		cx:prompt({ placeholder = "a..b 또는 a...b — 비우면 main...HEAD", icon = "branch" })
+			:next(function(range, _err, cx1)
+				if cx1 == nil or range == nil then
+					return
+				end
+				open_view(cx1, if range == "" then { "diff" } else { "diff", range })
+			end)
+	end,
+})
+
+local function mode_items(): { any }
+	local cur = current_mode()
+	local items = {}
+	for _, m in MODES do
+		table.insert(items, { label = MODE_LABEL[m], mode = m, current = m == cur })
+	end
+	return items
+end
+
+tern.command({
+	id = "open_in",
+	title = "soopgil: Open git graph in…",
+	description = "이번 한 번만 열 위치를 골라 graph 를 연다",
+	icon = "branch",
+	group = GROUP,
+	run = function(cx)
+		cx:pick({ items = mode_items(), placeholder = "Open soopgil in" }):next(function(item, _err, cx1)
+			if cx1 == nil or item == nil then
+				return
+			end
+			open_view(cx1, {}, item.mode)
+		end)
+	end,
+})
+
+tern.command({
+	id = "open_mode",
+	title = "soopgil: Default open location…",
+	description = "soopgil command 가 기본으로 열릴 위치: 새 tab, 옆 pane, 기본 브라우저",
+	icon = "settings",
+	group = GROUP,
+	run = function(cx)
+		cx:pick({ items = mode_items(), placeholder = "Default open location" })
+			:next(function(item, _err, cx1)
+				if cx1 == nil or item == nil then
+					return
+				end
+				tern.kv.set(MODE_KEY, item.mode)
+				cx1:toast("success", "soopgil: 기본 열기 위치", item.label)
+			end)
+	end,
+})
+
+tern.command({
+	id = "pop_out",
+	title = "soopgil: Open this page in default browser",
+	description = "포커스된 soopgil browser block 의 page 를 기본 브라우저로 연다",
+	icon = "external",
+	group = GROUP,
+	run = function(cx)
+		local focus = cx.session:focused()
+		cx.browser:call({ op = "blocks" }):next(function(res, _err, cx1)
+			if cx1 == nil then
+				return
+			end
+			for _, b in (res and res.ok and res.ok.blocks) or {} do
+				local q = soopgil_query(b.url)
+				if b.block == focus and q then
+					-- 토큰은 Tern 쪽 쿠키에만 있다 — CLI 로 새 URL(토큰 포함)을 받아 연다.
+					open_request({ dir = q.root, args = view_args(q), target = q.target, owner = focus }, "browser")
+					return
+				end
+			end
+			cx1:toast("warning", "soopgil: 포커스된 block 이 soopgil page 가 아님")
+		end)
+	end,
+})
