@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test"
-import { mkdtemp, readFile, rm } from "node:fs/promises"
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { VERSION } from "../src/shared/version.ts"
@@ -66,5 +66,49 @@ describe("cli", () => {
     const second = new URL(await runCli(REPO, "--no-open"))
     expect(second.port).toBe(first.port)
     expect(second.searchParams.get("t")).toBe(first.searchParams.get("t"))
+  }, 20000)
+
+  it("--target <id> 는 URL 에 target= 쿼리 파라미터를 추가한다", async () => {
+    stateHome = await mkdtemp(join(tmpdir(), "soopgil-state-"))
+    const url = new URL(await runCli(REPO, "--no-open", "--target", "tern:5"))
+    expect(url.searchParams.get("target")).toBe("tern:5")
+  }, 20000)
+
+  it("diff 에 범위 없이 호출하면 main...HEAD 를 기본 범위로 쓴다", async () => {
+    stateHome = await mkdtemp(join(tmpdir(), "soopgil-state-"))
+    const repo = await mkdtemp(join(tmpdir(), "soopgil-git-"))
+    try {
+      // main 브랜치가 있는 임시 저장소 생성
+      const git = (...a: string[]) =>
+        Bun.spawn(["git", ...a], {
+          cwd: repo,
+          stdout: "ignore",
+          stderr: "ignore",
+          env: {
+            ...process.env,
+            GIT_AUTHOR_NAME: "t",
+            GIT_AUTHOR_EMAIL: "t@t",
+            GIT_COMMITTER_NAME: "t",
+            GIT_COMMITTER_EMAIL: "t@t",
+          },
+        }).exited
+      await git("init", "-b", "main")
+      await writeFile(join(repo, "README"), "hi")
+      await git("add", ".")
+      await git("commit", "-m", "init")
+
+      const url = new URL(await runCli(repo, "--no-open", "diff"))
+      expect(url.searchParams.get("view")).toBe("diff")
+      expect(url.searchParams.get("range")).toBe("main...HEAD")
+    } finally {
+      await rm(repo, { recursive: true, force: true })
+    }
+  }, 30000)
+
+  it("diff <a>..<b> 는 주어진 범위를 그대로 쓴다", async () => {
+    stateHome = await mkdtemp(join(tmpdir(), "soopgil-state-"))
+    const url = new URL(await runCli(REPO, "--no-open", "diff", "a..b"))
+    expect(url.searchParams.get("view")).toBe("diff")
+    expect(url.searchParams.get("range")).toBe("a..b")
   }, 20000)
 })
