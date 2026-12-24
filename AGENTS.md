@@ -46,6 +46,8 @@ Keys:
 - `open`: the browser open command. It also opens editor URLs.
 - `files`: `"tree"` | `"flat"`, default `"tree"`. The initial file-list display mode in the Changes view.
 - `editor`: a URL template string or a command array, with `{path}`, `{line}` and `{col}` filled in. It is used by `o` / **Open**.
+- `theme`: `"forest"` | `"contrast"` | `"dracula"`, default `"forest"`. The palette.
+- `appearance`: `"system"` | `"light"` | `"dark"`, default `"system"`. The server injects both as `data-theme` / `data-appearance` on `<html>` when it serves `index.html`, so the first paint already has the right theme. `t` cycles the appearance and Settings previews both live.
 
 The server reads the config per request. The in-app Settings menu (`GET`/`PUT /api/config`) keeps unknown keys and writes through symlinks.
 

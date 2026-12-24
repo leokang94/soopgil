@@ -40,12 +40,14 @@ One server per user; a second `soopgil` invocation reuses the running server. Af
 
 `~/.config/soopgil/config.json` (or `$XDG_CONFIG_HOME/soopgil/config.json`). Edit it by hand or from **Settings** in the app header (key `,`). Settings keeps unknown keys and writes through a symlink, so a dotfiles-managed file stays a symlink.
 
-| Key       | Type                   | Default                               | Description                                                                                                                                                     |
-| --------- | ---------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `plugins` | `string[]`             | `[]`                                  | First-party plugin names or absolute paths to plugin modules. Applied on the next server start                                                                  |
-| `open`    | `string[]`             | `["open"]` / `["xdg-open"]`           | Browser-open command, also used for editor URLs                                                                                                                 |
-| `files`   | `"tree"` \| `"flat"`   | `"tree"`                              | Initial file-list display mode in the Changes view                                                                                                              |
-| `editor`  | `string` \| `string[]` | `"vscode://file/{path}:{line}:{col}"` | How `o` / **Open** opens a working-tree file. A string is a URL opened with `open`; an array is a command. `{path}` (absolute), `{line}`, `{col}` are filled in |
+| Key          | Type                                      | Default                               | Description                                                                                                                                                     |
+| ------------ | ----------------------------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `plugins`    | `string[]`                                | `[]`                                  | First-party plugin names or absolute paths to plugin modules. Applied on the next server start                                                                  |
+| `open`       | `string[]`                                | `["open"]` / `["xdg-open"]`           | Browser-open command, also used for editor URLs                                                                                                                 |
+| `files`      | `"tree"` \| `"flat"`                      | `"tree"`                              | Initial file-list display mode in the Changes view                                                                                                              |
+| `editor`     | `string` \| `string[]`                    | `"vscode://file/{path}:{line}:{col}"` | How `o` / **Open** opens a working-tree file. A string is a URL opened with `open`; an array is a command. `{path}` (absolute), `{line}`, `{col}` are filled in |
+| `theme`      | `"forest"` \| `"contrast"` \| `"dracula"` | `"forest"`                            | Color palette. `forest`: trail-map greens. `contrast`: high-contrast same hues. `dracula`: official Dracula/Alucard palette                                     |
+| `appearance` | `"system"` \| `"light"` \| `"dark"`       | `"system"`                            | Light/dark mode override. `system` follows the OS preference. Togglable with the `t` key                                                                        |
 
 Example: `{"plugins": ["herdr"], "files": "flat", "editor": ["code", "-g", "{path}:{line}:{col}"]}`
 

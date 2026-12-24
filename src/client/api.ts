@@ -13,7 +13,7 @@ import {
   type RepoSnapshot,
   RepoSnapshotSchema,
   ReviewTargetSchema,
-  type Settings,
+  type SettingsPatch,
   SettingsResponseSchema,
 } from "../shared/schemas.ts"
 
@@ -204,6 +204,7 @@ export const sendReview = (targetId: string, message: string) =>
 export const fetchClientConfig = () => getJson("/api/client-config", ClientConfigSchema)
 
 export const fetchSettings = () => getJson("/api/config", SettingsResponseSchema)
-export const saveSettings = (settings: Settings) => postJson("/api/config", settings, "PUT")
+// 보낸 키만 저장한다 — 설정 메뉴는 전체를, t 키는 appearance 만 보낸다
+export const saveSettings = (patch: SettingsPatch) => postJson("/api/config", patch, "PUT")
 export const openInEditor = (root: string, path: string, line: number) =>
   postJson("/api/open", { root, path, line })
