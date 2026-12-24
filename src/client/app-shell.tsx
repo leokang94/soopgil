@@ -10,7 +10,7 @@ import { type CommitRow, type RepoSnapshot, UNCOMMITTED } from "../shared/schema
 import type { SearchScope } from "../shared/search.ts"
 import { copyValue, matchesCommit, nextScope, scopeLabel, stepMatch } from "../shared/search.ts"
 import { viewLabel } from "../shared/selection.ts"
-import { fetchSettings, fetchSnapshot, putSelection, runFetch, saveSettings } from "./api.ts"
+import { fetchSnapshot, putSelection, runFetch, saveSettings } from "./api.ts"
 import { Picker } from "./branch-picker.tsx"
 import { ChangesView } from "./changes/changes-view.tsx"
 import { GraphList } from "./graph-list.tsx"
@@ -249,11 +249,9 @@ export function App() {
     },
   )
 
-  // 좁은 뷰포트에서 pane 이 열리면 graph 를 자동으로 숨긴다
-  // wide 로 돌아와도 자동 복구 안 함 — 명시적 Expand/Collapse 로 제어
-  createEffect(paneOpen, (open) => {
-    if (open && isNarrow()) setShowGraph(false)
-  })
+  // 좁은 뷰포트에서는 graph 와 Changes 중 하나만 보인다 — Changes 가 열려 있으면 graph 를 가린다.
+  // showGraph 는 건드리지 않으므로 넓게 돌아오면 Expand/Collapse 상태가 그대로 살아난다
+  const graphVisible = () => showGraph() && !(isNarrow() && paneOpen())
 
   // ── 토스트 ─────────────────────────────────────────────────────────────────
 
@@ -264,16 +262,18 @@ export function App() {
   }
 
   // ── appearance 토글 (t 키) ─────────────────────────────────────────────────
-  // 화면은 바로 바꾸고 config 저장은 뒤에서 한다 — 키 반응이 서버 왕복을 기다리지 않는다
+  // 화면은 바로 바꾸고 config 저장은 뒤에서 한다 — 키 반응이 서버 왕복을 기다리지 않는다.
+  // appearance 키만 보내 다른 설정을 덮지 않고, 저장을 한 줄로 세워 마지막 선택이 마지막에 쓰인다
   const NEXT_APPEARANCE = { system: "light", light: "dark", dark: "system" } as const
+  let appearanceSave: Promise<void> = Promise.resolve()
   function cycleAppearance() {
     const next = NEXT_APPEARANCE[appearance()]
     applyAppearance(next)
     showToast(`Appearance: ${next}`)
-    void (async () => {
-      const r = await runFetch(fetchSettings())
-      if (r.ok) await runFetch(saveSettings({ ...r.data.settings, appearance: next }))
-    })()
+    appearanceSave = appearanceSave.then(async () => {
+      const r = await runFetch(saveSettings({ appearance: next }))
+      if (!r.ok) showToast(`Appearance 를 저장하지 못했습니다 — t 로 다시 시도 (${r.error})`)
+    })
   }
 
   // ── 검색 ───────────────────────────────────────────────────────────────────
@@ -611,7 +611,7 @@ export function App() {
 
       {/* 본문: 그래프 | Changes */}
       <div class="app-body">
-        <Show when={showGraph()}>
+        <Show when={graphVisible()}>
           <div
             class={paneOpen() ? "app-graph-pane app-graph-pane-split" : "app-graph-pane"}
             style={{ flex: paneOpen() ? "0 0 38%" : "1" }}
@@ -660,8 +660,8 @@ export function App() {
                 toast={showToast}
                 queue={reviewQueue()}
                 setQueue={setReviewQueue}
-                expanded={!showGraph()}
-                onToggleExpand={() => setShowGraph(!showGraph())}
+                expanded={!graphVisible()}
+                onToggleExpand={isNarrow() ? undefined : () => setShowGraph(!showGraph())}
                 onOpenSettings={() => setSettingsOpen(true)}
                 onCycleAppearance={cycleAppearance}
               />

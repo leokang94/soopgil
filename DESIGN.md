@@ -90,11 +90,11 @@ Geist Mono Highlight uses `@font-palette-values` rules — `var()` is not allowe
 - **Responsive layout**:
   - The Changes view's wrapper has `container-type: inline-size`. Below 720px of its own width, it stacks: the sidebar goes on top at up to 45% height and scrolls as one block, with a sticky Files toggle that collapses it, and the diff goes below. This also fires inside a Tern side pane or the graph split on a wide desktop.
   - At that same width, split diff falls back to unified and the Split button is disabled. The stored preference is never overwritten.
-  - At a viewport of 900px or less, the app shell shows one pane at a time: opening a commit hides the graph, and closing restores it.
+  - At a viewport of 900px or less, the app shell shows one pane at a time: an open commit hides the graph, closing restores it, and Expand/Collapse (`z`) is hidden. Widening the viewport brings back the previous Expand/Collapse state.
   - Graph rows hide author and date when the graph pane is narrower than 440px. The 38% pane on a 1280px desktop keeps them.
   - Header labels truncate instead of wrapping.
   - The branch picker and other overlays use `min(..., 100vw − margin)`.
-- **Touch**: on `(pointer: coarse)` devices the review `+` gutter button is always visible (not hover-only) and all interactive targets meet a 36px minimum height. File rows, directory rows, and composer action buttons enlarge on coarse pointers; desktop density is unchanged.
+- **Touch**: on `(pointer: coarse)` devices the review `+` gutter button is always visible (not hover-only), and graph rows (36px, with the trail drawn at that height), file and directory rows, file action buttons, the Files toggle, the selection pill and composer/card action buttons meet a 36px minimum height. Diff rows stay 20px because the virtualizer depends on that height, so the whole row is the finger target: tapping it selects the line and shows the Comment pill. The `+` button keeps its 20px size so it covers neither the next row nor the code. Desktop density is unchanged.
 
 ## Slop audit
 

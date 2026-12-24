@@ -134,6 +134,18 @@ export const SettingsSchema = Schema.Struct({
 })
 export type Settings = typeof SettingsSchema.Type
 
+// PUT /api/config — 보낸 키만 덮어쓴다. t 키처럼 한 값만 바꾸는 저장이 먼저 읽어 둔 snapshot 으로
+// 다른 키(editor·plugins …)를 되돌리지 않게 한다
+export const SettingsPatchSchema = Schema.Struct({
+  plugins: Schema.optionalKey(SettingsSchema.fields.plugins),
+  open: Schema.optionalKey(SettingsSchema.fields.open),
+  files: Schema.optionalKey(SettingsSchema.fields.files),
+  editor: Schema.optionalKey(EditorSchema),
+  theme: Schema.optionalKey(ThemeSchema),
+  appearance: Schema.optionalKey(AppearanceSchema),
+})
+export type SettingsPatch = typeof SettingsPatchSchema.Type
+
 // GET /api/config — 화면에 설정 파일 위치도 보여 준다
 export const SettingsResponseSchema = Schema.Struct({
   path: Schema.String,

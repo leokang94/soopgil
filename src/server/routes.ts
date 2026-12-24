@@ -17,8 +17,8 @@ import {
   OpenRequestSchema,
   ReviewRequestSchema,
   SelectionDataSchema,
+  SettingsPatchSchema,
   SettingsResponseSchema,
-  SettingsSchema,
 } from "../shared/schemas.ts"
 import { type ChangesError, ChangesService, type FileRef } from "./services/changes.ts"
 import { ConfigService, configPath } from "./services/config.ts"
@@ -322,12 +322,12 @@ export const getConfigRoute: Effect.Effect<Response, never, ConfigService> = Eff
   },
 )
 
-const decodeSettings = Schema.decodeUnknownSync(SettingsSchema)
+const decodeSettingsPatch = Schema.decodeUnknownSync(SettingsPatchSchema)
 
-// PUT /api/config — 설정 메뉴의 저장
+// PUT /api/config — 설정 메뉴와 t 키의 저장. 보낸 키만 바꾼다
 export const putConfigRoute = (req: Request): Effect.Effect<Response, never, ConfigService> =>
   Effect.gen(function* () {
-    const body = yield* readBody(req, decodeSettings)
+    const body = yield* readBody(req, decodeSettingsPatch)
     if (!body) return invalid()
     const cfg = yield* ConfigService
     yield* cfg.save(body)

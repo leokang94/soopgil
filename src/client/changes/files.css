@@ -199,6 +199,10 @@
     opacity: 0.7;
   }
 
+  .cv-file .acts .btn {
+    min-height: 36px;
+  }
+
   .cv-file:hover .acts,
   .cv-file.active .acts {
     opacity: 1;

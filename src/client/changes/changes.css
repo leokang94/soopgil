@@ -622,7 +622,7 @@
 }
 
 /* ── 반응형: Changes 컨테이너 너비 720px 미만 → 세로 스택 ── */
-@container (max-width: 720px) {
+@container (width < 720px) {
   .cv {
     flex-direction: column;
   }
@@ -661,20 +661,25 @@
   }
 }
 
-/* ── 터치: gutter + 버튼 항상 보임, 타깃 최소 36px ── */
-/* hover 없는 장치에서는 항상 표시해야 접근 가능하다 */
+/* ── 터치: gutter + 버튼 항상 보임 ── */
+/* hover 없는 장치에서는 항상 표시해야 접근 가능하다. 크기는 행 높이(20px, 가상화 LINE_H)와 코드 시작
+   위치에 묶여 있어 키우지 않는다 — 키우면 아래 행 버튼·코드 첫 글자와 겹친다. 손가락 타깃은 행 전체다:
+   행을 누르면 그 줄이 선택되고 Comment 버튼이 뜬다 */
 @media (hover: none) {
   .dl .dl-plus,
   .dh .dl-plus {
     display: flex;
     opacity: 0.7;
-    width: 28px;
-    height: 28px;
   }
 }
 
 /* 굵은 포인터(손가락): 최소 타깃 36px */
 @media (pointer: coarse) {
+  .cv-side-toggle-bar .btn,
+  .dv-pill .btn {
+    min-height: 36px;
+    padding: 0 var(--sp-2);
+  }
   .dv-block .dv-composer-row .btn,
   .dv-block .dv-card-row .btn {
     min-height: 36px;

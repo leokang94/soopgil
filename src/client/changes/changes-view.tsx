@@ -85,9 +85,10 @@ export interface ChangesViewProps {
   // review queue 는 대상(commit)을 옮겨 다녀도 유지되도록 App 이 들고 있다
   readonly queue: readonly ReviewComment[]
   readonly setQueue: (queue: readonly ReviewComment[]) => void
-  // 펼치면 graph pane 을 숨기고 Files + diff 가 화면 전체를 쓴다
+  // 펼치면 graph pane 을 숨기고 Files + diff 가 화면 전체를 쓴다.
+  // 좁은 뷰포트처럼 한 번에 한 pane 만 보일 때는 undefined — 버튼과 z 키를 없앤다
   readonly expanded: boolean
-  readonly onToggleExpand: () => void
+  readonly onToggleExpand: (() => void) | undefined
   // pane 이 키를 삼키므로(stopPropagation) 설정 메뉴 단축키를 App 으로 넘긴다
   readonly onOpenSettings: () => void
   readonly onCycleAppearance: () => void
@@ -629,7 +630,7 @@ export function ChangesView(props: ChangesViewProps) {
         openFile()
         break
       case "z":
-        props.onToggleExpand()
+        props.onToggleExpand?.()
         break
       case ",":
         props.onOpenSettings()
@@ -825,15 +826,19 @@ export function ChangesView(props: ChangesViewProps) {
           >
             Open
           </button>
-          <button
-            type="button"
-            class="btn"
-            aria-pressed={props.expanded ? "true" : "false"}
-            onClick={props.onToggleExpand}
-            title="z"
-          >
-            {props.expanded ? "Collapse" : "Expand"}
-          </button>
+          <Show when={props.onToggleExpand}>
+            {(toggle) => (
+              <button
+                type="button"
+                class="btn"
+                aria-pressed={props.expanded ? "true" : "false"}
+                onClick={() => toggle()()}
+                title="z"
+              >
+                {props.expanded ? "Collapse" : "Expand"}
+              </button>
+            )}
+          </Show>
           <button
             type="button"
             class="btn"
@@ -864,7 +869,10 @@ export function ChangesView(props: ChangesViewProps) {
             <div class="cv-path">
               <span class="grow">{f().oldPath ? `${f().oldPath} → ${f().path}` : f().path}</span>
               <span class="hint">
-                <kbd>c</kbd> comment · <kbd>C</kbd> file · <kbd>o</kbd> open · <kbd>z</kbd> expand ·{" "}
+                <kbd>c</kbd> comment · <kbd>C</kbd> file · <kbd>o</kbd> open ·{" "}
+                <Show when={props.onToggleExpand}>
+                  <kbd>z</kbd> expand ·{" "}
+                </Show>
                 <kbd>/</kbd> search · <kbd>u</kbd> split · <kbd>]</kbd>
                 <kbd>[</kbd> hunk
               </span>
