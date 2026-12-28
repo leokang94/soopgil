@@ -1,5 +1,6 @@
 -- soopgil window half: palette command·keymap 으로 soopgil 을 Tern browser block 에 연다.
--- soopgil 서버는 사용자당 하나라 CLI(`soopgil --no-open`)가 URL 만 찍고 끝난다 — 그 URL 을 어디에 열지만 여기서 정한다.
+-- soopgil 서버는 사용자당 하나라 CLI(`soopgil --no-open`)가 URL 만 찍고 끝난다. CLI 는 pane 이 있는 기계의 host half 가
+-- 돌리고(host.luau), 여기서는 그 URL 을 어디에 열지만 정한다 — remote host 의 pane, 프로세스를 못 띄우는 iOS 창도 같은 길이다.
 
 local MODE_KEY = "open_mode"
 
@@ -134,42 +135,50 @@ type Request = {
 	args: { string },
 	target: string?,
 	owner: number,
+	-- 명령을 실행한 pane 의 host. soopgil 은 그 기계에서 돌고, browser block 도 그 host 로 열어야 127.0.0.1 이 그 서버다
+	host: number,
+	host_name: string,
+	is_local: boolean,
 }
 
-local function run_soopgil(req: Request, no_open: boolean, cb: (url: string, cx: any) -> ())
-	local argv = { "soopgil" }
-	for _, a in req.args do
-		table.insert(argv, a)
-	end
-	if req.target then
-		table.insert(argv, "--target")
-		table.insert(argv, req.target)
-	end
-	if no_open then
-		table.insert(argv, "--no-open")
-	end
-	tern.process.run(argv, { cwd = req.dir, timeout_ms = 15000 }, function(r, cx)
-		if cx == nil then
-			return
-		end
-		local url = string.match(r.stdout, "(https?://%S+)")
-		if r.status ~= 0 or url == nil then
-			cx:toast("error", "soopgil 실패", last_line(r.stderr .. r.stdout))
-			return
-		end
-		cb(url, cx)
-	end)
+local function run_soopgil(cx, req: Request, no_open: boolean, cb: (url: string, cx: any) -> ())
+	cx.hosts
+		:send(req.host, { op = "run", dir = req.dir, args = req.args, target = req.target, no_open = no_open })
+		:next(function(answer, err, cx1)
+			if cx1 == nil then
+				return
+			end
+			-- host half 가 없으면(그 host 에 이 plugin 이 설치되지 않았거나 Tern 이 오래됐다) send 자체가 실패한다
+			if err ~= nil then
+				cx1:toast(
+					"error",
+					"soopgil: " .. req.host_name .. " 에서 실행하지 못함",
+					err .. " — 그 host 에 soopgil 과 soopgil Tern plugin 이 설치돼 있어야 한다"
+				)
+				return
+			end
+			if answer.url == nil then
+				cx1:toast("error", "soopgil 실패", answer.error or "URL 이 없음")
+				return
+			end
+			cb(answer.url, cx1)
+		end)
 end
 
-local function open_request(req: Request, mode: Mode)
+local function open_request(cx, req: Request, mode: Mode)
 	-- 기본 브라우저는 soopgil 의 config "open" 명령을 그대로 따른다(Tern link 설정을 거치지 않는다).
+	-- remote host 의 soopgil 은 그 기계의 127.0.0.1 에만 붙어 이 기계의 브라우저로는 닿지 않는다 — browser block 으로 연다
 	if mode == "browser" then
-		run_soopgil(req, false, function() end)
-		return
+		if req.is_local then
+			run_soopgil(cx, req, false, function() end)
+			return
+		end
+		cx:toast("info", "soopgil: remote host 는 browser block 으로 엽니다", "기본 브라우저는 " .. req.host_name .. " 의 127.0.0.1 에 닿지 않는다")
+		mode = "tab"
 	end
-	run_soopgil(req, true, function(url, cx)
+	run_soopgil(cx, req, true, function(url, cx0)
 		local want = soopgil_query(url) :: { [string]: string }
-		cx.browser:call({ op = "blocks" }):next(function(res, _err, cx1)
+		cx0.browser:call({ op = "blocks" }):next(function(res, _err, cx1)
 			if cx1 == nil then
 				return
 			end
@@ -196,17 +205,14 @@ end
 
 -- 명령을 실행한 자리에서 repo 디렉터리를 정한다. soopgil block 위라면 그 page 의 repo 를 그대로 쓴다.
 -- 콜백으로 넘기는 이유: browser block 의 URL 은 browser op 로만 읽을 수 있다.
+-- 디렉터리가 있는지는 그 기계의 host half 가 본다 — remote pane 의 cwd 는 이 기계의 경로가 아니다.
 local function with_request(cx, args: { string }, cb: (req: Request, cx: any) -> ())
 	local focus = cx.session:focused()
 	if focus == nil then
 		cx:toast("warning", "soopgil: 포커스된 pane 이 없음")
 		return
 	end
-	-- soopgil 은 이 기계에서 돈다. remote host 의 pane cwd 는 그 host 의 경로라 같은 경로의 로컬 repo 를 잘못 열 수 있다
-	if cx.hosts:current().kind ~= "local" then
-		cx:toast("warning", "soopgil: remote host 의 pane 에서는 열 수 없음", "soopgil 은 이 기계의 repo 만 연다")
-		return
-	end
+	local host = cx.hosts:current()
 	local target = agent_target(cx, focus)
 	local pane = cx.session:pane(focus)
 	cx.browser:call({ op = "blocks" }):next(function(res, _err, cx1)
@@ -217,7 +223,12 @@ local function with_request(cx, args: { string }, cb: (req: Request, cx: any) ->
 		for _, b in (res and res.ok and res.ok.blocks) or {} do
 			if b.block == focus then
 				local q = soopgil_query(b.url)
-				dir = q and q.root
+				if q then
+					-- soopgil block 위에서는 그 page 의 repo·review target 을 그대로 쓴다. block 이 있는 tab 에는 agent 가
+					-- 없어 target 을 다시 고르면 비어 버리고, 같은 page 를 두고 새 block 을 연다
+					dir = q.root
+					target = q.target
+				end
 			end
 		end
 		if dir == nil and pane and pane.cwd ~= "" then
@@ -227,18 +238,21 @@ local function with_request(cx, args: { string }, cb: (req: Request, cx: any) ->
 			cx1:toast("warning", "soopgil: repo 디렉터리를 알 수 없음", "git repo 안의 pane 에서 실행하세요")
 			return
 		end
-		-- worktree 를 지운 뒤 남은 shell 처럼 cwd 가 사라졌을 수 있다
-		if not tern.fs.exists(dir) then
-			cx1:toast("warning", "soopgil: 디렉터리가 없음", dir)
-			return
-		end
-		cb({ dir = dir, args = args, target = target, owner = focus }, cx1)
+		cb({
+			dir = dir,
+			args = args,
+			target = target,
+			owner = focus,
+			host = host.id,
+			host_name = host.name,
+			is_local = host.kind == "local",
+		}, cx1)
 	end)
 end
 
 local function open_view(cx, args: { string }, mode: Mode?)
-	with_request(cx, args, function(req)
-		open_request(req, mode or current_mode())
+	with_request(cx, args, function(req, cx1)
+		open_request(cx1, req, mode or current_mode())
 	end)
 end
 
@@ -355,6 +369,12 @@ tern.command({
 	group = GROUP,
 	run = function(cx)
 		local focus = cx.session:focused()
+		local host = cx.hosts:current()
+		-- remote host 의 soopgil 은 그 기계의 127.0.0.1 에만 붙어 이 기계의 기본 브라우저로는 열 수 없다
+		if host.kind ~= "local" then
+			cx:toast("warning", "soopgil: remote host 의 page 는 기본 브라우저로 열 수 없음", host.name .. " 의 127.0.0.1 은 이 기계에서 닿지 않는다")
+			return
+		end
 		cx.browser:call({ op = "blocks" }):next(function(res, _err, cx1)
 			if cx1 == nil then
 				return
@@ -363,7 +383,15 @@ tern.command({
 				local q = soopgil_query(b.url)
 				if b.block == focus and q then
 					-- 토큰은 Tern 쪽 쿠키에만 있다 — CLI 로 새 URL(토큰 포함)을 받아 연다.
-					open_request({ dir = q.root, args = view_args(q), target = q.target, owner = focus }, "browser")
+					open_request(cx1, {
+						dir = q.root,
+						args = view_args(q),
+						target = q.target,
+						owner = focus,
+						host = host.id,
+						host_name = host.name,
+						is_local = host.kind == "local",
+					}, "browser")
 					return
 				end
 			end
