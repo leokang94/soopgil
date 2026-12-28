@@ -1,0 +1,27 @@
+#!/bin/sh
+# soopgil config 의 "open" 으로 지정해 쓰는 opener.
+# Tern pane 안에서 친 `soopgil` 은 그 pane 자리에 browser block 으로 연다(닫으면 원래 shell 이 돌아온다).
+# Tern 밖이거나 http URL 이 아니면(editor 용 vscode:// 등) OS 기본 opener 로 넘긴다.
+# 서버도 이 명령으로 editor URL 을 여는데, 서버는 처음 띄운 CLI 의 TERN_PANE 을 물려받으므로 http 만 Tern 으로 보낸다.
+url=$1
+
+fallback() {
+  if [ "$(uname)" = Darwin ]; then exec open "$url"; else exec xdg-open "$url"; fi
+}
+
+case $url in
+  http://* | https://*) ;;
+  *) fallback ;;
+esac
+[ -n "$TERN_PANE" ] && command -v tern >/dev/null 2>&1 || fallback
+
+# soopgil URL 은 URLSearchParams 로 인코딩돼 따옴표·역슬래시가 없지만, 다른 URL 이 와도 JSON 이 깨지지 않게 escape 한다
+esc=$(printf '%s' "$url" | sed 's/\\/\\\\/g; s/"/\\"/g')
+# profile null: agent 전용이 아닌 공용 website data store — 사용자가 연 browser block 과 같다
+out=$(tern browser "{\"op\":\"open\",\"owner\":$TERN_PANE,\"url\":\"$esc\",\"how\":\"over\",\"profile\":null}") || fallback
+block=$(printf '%s' "$out" | sed -n 's/.*"block":\([0-9][0-9]*\).*/\1/p')
+# 스크립트로 연 block 은 driven 상태로 남는다 — 사용자 것으로 돌려준다. page 는 이미 열렸으니 OS opener 로 다시 열지 않고 알리기만 한다
+if [ -z "$block" ] || ! tern browser "{\"op\":\"release\",\"block\":$block}" >/dev/null; then
+  echo "soopgil-tern-open: browser block${block:+ $block} 을 사용자에게 넘기지 못함: $out" >&2
+  exit 1
+fi

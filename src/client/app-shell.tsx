@@ -40,6 +40,7 @@ function viewTarget(): ChangesTarget | null {
 export function App() {
   const root = getRoot()
   const fixedTarget = viewTarget()
+  const urlTarget = new URLSearchParams(window.location.search).get("target")
   // CLI 대상으로 열리면 Changes 가 전체 폭을 쓰고 graph 는 버튼으로 연다
   const [showGraph, setShowGraph] = createSignal(fixedTarget === null)
   const [paneOpen, setPaneOpen] = createSignal(fixedTarget !== null)
@@ -664,6 +665,7 @@ export function App() {
                 onToggleExpand={isNarrow() ? undefined : () => setShowGraph(!showGraph())}
                 onOpenSettings={() => setSettingsOpen(true)}
                 onCycleAppearance={cycleAppearance}
+                urlTargetId={urlTarget ?? undefined}
               />
             </div>
           )}
