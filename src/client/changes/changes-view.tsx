@@ -87,6 +87,8 @@ export interface ChangesViewProps {
   readonly onToggleExpand: () => void
   // pane 이 키를 삼키므로(stopPropagation) 설정 메뉴 단축키를 App 으로 넘긴다
   readonly onOpenSettings: () => void
+  // CLI --target <id> 가 URL 에 심어 놓은 초기 review target ID
+  readonly urlTargetId?: string
 }
 
 interface PatchState {
@@ -139,6 +141,18 @@ export function ChangesView(props: ChangesViewProps) {
   const [editingQueueIndex, setEditingQueueIndex] = createSignal<number | null>(null)
   const [targets, setTargets] = createSignal<readonly ReviewTargetEncoded[]>([])
   const [targetId, setTargetId] = createSignal(localStorage.getItem(TARGET_KEY) ?? "clipboard")
+
+  // URL target 은 대상이 로드됐을 때 한 번만 반영한다 — localStorage 에는 쓰지 않는다
+  let urlTargetApplied = false
+  createEffect(
+    () => targets(),
+    (loaded) => {
+      if (urlTargetApplied || !props.urlTargetId || loaded.length === 0) return
+      // 목록에 없는 id 를 고르면 select 에 맞는 option 이 없고 Send 가 없는 대상으로 간다
+      if (loaded.some((t) => t.id === props.urlTargetId)) setTargetId(props.urlTargetId)
+      urlTargetApplied = true
+    },
+  )
   const [commitMsg, setCommitMsg] = createSignal("")
   const [confirm, setConfirm] = createSignal<Confirm | null>(null)
   const [filesMode, setFilesMode] = createSignal<FilesMode>("tree")
