@@ -1,10 +1,11 @@
 // 설정 메뉴 — $XDG_CONFIG_HOME/soopgil/config.json 을 화면에서 고친다.
 // 모르는 키는 server 가 보존하고, plugins 만 서버를 다시 띄워야 반영된다(나머지는 요청마다 다시 읽는다).
 
-import { createMemo, createSignal, For, Show } from "solid-js"
+import { createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import { DEFAULT_EDITOR, editorArgv } from "../shared/editor.ts"
 import type { Editor, Settings } from "../shared/schemas.ts"
 import { fetchSettings, runFetch, saveSettings } from "./api.ts"
+import { appearance, applyAppearance, applyTheme, theme } from "./theme-state.ts"
 import "./settings-panel.css"
 
 interface Preset {
@@ -59,6 +60,21 @@ export function SettingsPanel(props: SettingsPanelProps) {
   // 화면의 한 줄 표시는 공백이 든 인자를 되살리지 못한다 — 손대지 않았으면 읽어 온 값을 그대로 저장한다
   const [customEdited, setCustomEdited] = createSignal(false)
   const [files, setFiles] = createSignal<Settings["files"]>("tree")
+  // Theme·Appearance 는 지금 화면 값에서 시작해 바로 칠한다(미리보기). 저장하지 않고 닫히면 — ✕·바깥 클릭·
+  // 패널 밖 Esc 어느 길이든 — 열 때의 값으로 되돌린다. 저장을 보냈으면 그 값이 config 와 화면에 남는다
+  const initialTheme = theme()
+  const initialAppearance = appearance()
+  // 저장을 보낸 순간부터 미리보기는 확정이다 — 저장 중 닫혀도(App 의 Esc) 응답과 화면이 같은 값을 갖는다
+  let committed = false
+  onCleanup(() => {
+    if (committed) return
+    applyTheme(initialTheme)
+    applyAppearance(initialAppearance)
+  })
+  // 저장 중에는 닫지 않는다 — 실패하면 패널에 에러를 보여 주고 미리보기를 계속 고칠 수 있어야 한다
+  const cancel = () => {
+    if (!saving()) props.onClose()
+  }
   const [opener, setOpener] = createSignal("")
   const [plugins, setPlugins] = createSignal("")
   const [error, setError] = createSignal<string | null>(null)
@@ -97,11 +113,15 @@ export function SettingsPanel(props: SettingsPanelProps) {
       files: files(),
       open: words(opener()),
       plugins: words(plugins()),
+      theme: theme(),
+      appearance: appearance(),
     }
     setSaving(true)
+    committed = true
     const r = await runFetch(saveSettings(next))
     setSaving(false)
     if (!r.ok) {
+      committed = false
       setError(r.error)
       return
     }
@@ -120,7 +140,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
     if (e.isComposing) return
     if (e.key === "Escape") {
       e.preventDefault()
-      props.onClose()
+      cancel()
     } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
       e.preventDefault()
       void save()
@@ -132,18 +152,13 @@ export function SettingsPanel(props: SettingsPanelProps) {
       open
       class="settings-scrim"
       aria-label="Settings"
-      onClick={(e) => e.target === e.currentTarget && props.onClose()}
+      onClick={(e) => e.target === e.currentTarget && cancel()}
       onKeyDown={onKeyDown}
     >
       <div class="settings-panel elevated pop-in">
         <div class="settings-header">
           <span class="settings-title">Settings</span>
-          <button
-            type="button"
-            class="btn btn-quiet"
-            aria-label="Close settings"
-            onClick={props.onClose}
-          >
+          <button type="button" class="btn btn-quiet" aria-label="Close settings" onClick={cancel}>
             ✕
           </button>
         </div>
@@ -220,6 +235,60 @@ export function SettingsPanel(props: SettingsPanelProps) {
         </fieldset>
 
         <fieldset class="settings-section">
+          <legend>Theme</legend>
+          <div class="settings-seg">
+            <For
+              each={
+                [
+                  ["forest", "Forest"],
+                  ["contrast", "Contrast"],
+                  ["dracula", "Dracula"],
+                ] as const
+              }
+            >
+              {([id, label]) => (
+                <button
+                  type="button"
+                  class="btn"
+                  aria-pressed={theme() === id ? "true" : "false"}
+                  disabled={saving()}
+                  onClick={() => applyTheme(id)}
+                >
+                  {label}
+                </button>
+              )}
+            </For>
+          </div>
+        </fieldset>
+
+        <fieldset class="settings-section">
+          <legend>Appearance</legend>
+          <div class="settings-seg">
+            <For
+              each={
+                [
+                  ["system", "System"],
+                  ["light", "Light"],
+                  ["dark", "Dark"],
+                ] as const
+              }
+            >
+              {([id, label]) => (
+                <button
+                  type="button"
+                  class="btn"
+                  aria-pressed={appearance() === id ? "true" : "false"}
+                  disabled={saving()}
+                  onClick={() => applyAppearance(id)}
+                >
+                  {label}
+                </button>
+              )}
+            </For>
+          </div>
+        </fieldset>
+
+        <fieldset class="settings-section">
           <legend>Browser opener</legend>
           <input
             class="field mono settings-input"
@@ -251,7 +320,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
             <kbd>Enter</kbd> save · <kbd>Esc</kbd> close
           </span>
           <span class="settings-spacer" />
-          <button type="button" class="btn" onClick={props.onClose}>
+          <button type="button" class="btn" onClick={cancel}>
             Cancel
           </button>
           <button

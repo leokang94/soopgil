@@ -1,6 +1,7 @@
-import { Layer, ManagedRuntime } from "effect"
+import { Effect, Layer, ManagedRuntime } from "effect"
 import { VERSION } from "../shared/version.ts"
 import { isAuthenticated, tryTokenExchange, unauthorized } from "./auth.ts"
+import { injectTheme } from "./inject-theme.ts"
 import {
   applyRoute,
   blobRoute,
@@ -21,7 +22,8 @@ import {
   watchRoute,
 } from "./routes.ts"
 import { ChangesServiceLive } from "./services/changes.ts"
-import { ConfigServiceLive } from "./services/config.ts"
+import type { SoopgilConfig } from "./services/config.ts"
+import { ConfigService, ConfigServiceLive } from "./services/config.ts"
 import { GitServiceLive } from "./services/git.ts"
 import { PluginsServiceLive } from "./services/plugins.ts"
 import { SelectionServiceLive } from "./services/selection.ts"
@@ -62,33 +64,44 @@ function guessMime(path: string): string {
 
 // staticFiles が文字列パス (with { type: "file" } の値) の Map
 // サイズ 0 なら dist/client/ をディスクから読む (開発環境・ソース直接実行)
-async function serveStatic(url: URL, files: Map<string, string>): Promise<Response> {
+// getConfig は index.html 서빙 시에만 호출한다 — 첫 페인트 테마 주입
+async function serveStatic(
+  url: URL,
+  files: Map<string, string>,
+  getConfig: () => Promise<SoopgilConfig>,
+): Promise<Response> {
   const reqPath = url.pathname === "/" ? "/index.html" : url.pathname
   const key = reqPath.startsWith("/") ? reqPath.slice(1) : reqPath
+  const isHtml = key === "index.html"
+
+  async function htmlResponse(bunFile: { text(): Promise<string> }): Promise<Response> {
+    const config = await getConfig()
+    return new Response(injectTheme(await bunFile.text(), config), {
+      headers: { "Content-Type": "text/html; charset=utf-8" },
+    })
+  }
 
   if (files.size > 0) {
     const path = files.get(key)
     if (path) {
+      if (isHtml) return htmlResponse(Bun.file(path))
       return new Response(Bun.file(path), { headers: { "Content-Type": guessMime(key) } })
     }
     // SPA 폴백: 알 수 없는 경로는 index.html 을 반환 (클라이언트 라우터가 처리)
     const indexPath = files.get("index.html")
-    if (indexPath) {
-      return new Response(Bun.file(indexPath), {
-        headers: { "Content-Type": "text/html; charset=utf-8" },
-      })
-    }
+    if (indexPath) return htmlResponse(Bun.file(indexPath))
     return new Response("Not found", { status: 404 })
   }
 
   // 디스크 기반 — 개발 환경 또는 소스에서 직접 실행 시 (new URL 은 바이너리에서 동작하지 않음)
   const file = Bun.file(join(import.meta.dir, "../../dist/client", key))
-  if (await file.exists()) return new Response(file)
+  if (await file.exists()) {
+    if (isHtml) return htmlResponse(file)
+    return new Response(file)
+  }
   // SPA 폴백
   const index = Bun.file(join(import.meta.dir, "../../dist/client/index.html"))
-  if (await index.exists()) {
-    return new Response(index, { headers: { "Content-Type": "text/html; charset=utf-8" } })
-  }
+  if (await index.exists()) return htmlResponse(index)
   return new Response("Not found", { status: 404 })
 }
 
@@ -160,7 +173,9 @@ export async function startServer(
         return new Response("Not found", { status: 404 })
       }
 
-      return serveStatic(url, files)
+      return serveStatic(url, files, () =>
+        runtime.runPromise(Effect.flatMap(ConfigService, (svc) => svc.get())),
+      )
     },
     error(err) {
       console.error("서버 오류:", err)

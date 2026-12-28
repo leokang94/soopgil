@@ -182,3 +182,29 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* 터치: 파일 행·디렉터리 행 최소 36px, 작업 버튼 항상 보임 */
+@media (pointer: coarse) {
+  .cv-file {
+    min-height: 36px;
+  }
+
+  .fl-dir {
+    min-height: 36px;
+  }
+
+  /* 터치에서는 hover 가 없으므로 항상 작업 버튼을 표시 */
+  .cv-file .acts {
+    display: flex;
+    opacity: 0.7;
+  }
+
+  .cv-file .acts .btn {
+    min-height: 36px;
+  }
+
+  .cv-file:hover .acts,
+  .cv-file.active .acts {
+    opacity: 1;
+  }
+}

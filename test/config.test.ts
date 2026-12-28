@@ -83,3 +83,50 @@ describe("config: editor 키 파싱", () => {
     expect((await readConfig({ editor: 3 })).editor).toBe("vscode://file/{path}:{line}:{col}")
   })
 })
+
+describe("config: theme 키 파싱", () => {
+  it("유효한 값 'forest' 는 그대로", async () => {
+    expect((await readConfig({ theme: "forest" })).theme).toBe("forest")
+  })
+
+  it("유효한 값 'contrast' 는 그대로", async () => {
+    expect((await readConfig({ theme: "contrast" })).theme).toBe("contrast")
+  })
+
+  it("유효한 값 'dracula' 는 그대로", async () => {
+    expect((await readConfig({ theme: "dracula" })).theme).toBe("dracula")
+  })
+
+  it("theme 키 누락 — 기본값 'forest'", async () => {
+    expect((await readConfig({})).theme).toBe("forest")
+  })
+
+  it("잘못된 값 — 기본값 'forest' 로 폴백", async () => {
+    expect((await readConfig({ theme: "neon" })).theme).toBe("forest")
+    expect((await readConfig({ theme: null })).theme).toBe("forest")
+    expect((await readConfig({ theme: 42 })).theme).toBe("forest")
+  })
+})
+
+describe("config: appearance 키 파싱", () => {
+  it("유효한 값 'system' 은 그대로", async () => {
+    expect((await readConfig({ appearance: "system" })).appearance).toBe("system")
+  })
+
+  it("유효한 값 'light' 는 그대로", async () => {
+    expect((await readConfig({ appearance: "light" })).appearance).toBe("light")
+  })
+
+  it("유효한 값 'dark' 는 그대로", async () => {
+    expect((await readConfig({ appearance: "dark" })).appearance).toBe("dark")
+  })
+
+  it("appearance 키 누락 — 기본값 'system'", async () => {
+    expect((await readConfig({})).appearance).toBe("system")
+  })
+
+  it("잘못된 값 — 기본값 'system' 으로 폴백", async () => {
+    expect((await readConfig({ appearance: "auto" })).appearance).toBe("system")
+    expect((await readConfig({ appearance: false })).appearance).toBe("system")
+  })
+})

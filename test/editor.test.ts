@@ -90,6 +90,16 @@ describe("settings · open routes", () => {
     expect(await readFile(marker, "utf-8")).toBe(`${join(repo, "src", "a.ts")}:7`)
   })
 
+  it("보낸 키만 저장하고, 동시에 온 저장끼리 서로의 키를 지우지 않는다", async () => {
+    const real = join(dir, "dotfiles-config.json")
+    const before = JSON.parse(await readFile(real, "utf-8"))
+    const put = (body: unknown) => api("/api/config", { method: "PUT", body: JSON.stringify(body) })
+    const [a, b] = await Promise.all([put({ appearance: "dark" }), put({ theme: "dracula" })])
+    expect([a.status, b.status]).toEqual([200, 200])
+    const saved = JSON.parse(await readFile(real, "utf-8"))
+    expect(saved).toEqual({ ...before, appearance: "dark", theme: "dracula" })
+  })
+
   it("repo 밖 경로와 작업 트리에 없는 파일은 열지 않는다", async () => {
     const outside = await api("/api/open", {
       method: "POST",

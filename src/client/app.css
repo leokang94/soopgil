@@ -25,6 +25,15 @@
   flex-shrink: 0;
 }
 
+/* 좁은 header 에서 줄바꿈하지 않고 말줄임 — header 높이(40px)가 그대로여야 한다 */
+.app-header-repo,
+.app-header-branch {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .app-header-repo {
   font-size: var(--fs-3);
   font-weight: 650;
@@ -95,7 +104,9 @@
   color: var(--fg);
   font-size: var(--fs-2);
   font-family: var(--font-mono);
+  /* 넓은 화면: 고정, 좁은 화면: 나머지 채움 */
   width: 200px;
+  min-width: 60px;
 }
 
 .app-search-query {
@@ -130,6 +141,8 @@
 .app-graph-pane {
   min-width: 0;
   overflow: hidden;
+  /* 행 콘텐츠가 컨테이너 너비를 쿼리할 수 있도록 */
+  container-type: inline-size;
 }
 
 .app-graph-pane-split {
@@ -309,7 +322,7 @@
 
 .picker-panel {
   padding: var(--sp-4);
-  min-width: 380px;
+  min-width: min(380px, calc(100vw - 2 * var(--sp-6)));
   max-width: 520px;
   display: flex;
   flex-direction: column;
@@ -526,4 +539,29 @@
   align-items: center;
   color: var(--faint);
   font-size: var(--fs-1);
+}
+
+/* ── 반응형: 뷰포트 900px 미만 ── */
+/* 그래프·Changes 가 화면 전체를 채우므로 뷰포트 쿼리가 맞다 */
+@media (max-width: 900px) {
+  /* 검색 입력: 고정 폭 대신 나머지 채움 */
+  .app-search-input {
+    width: auto;
+    flex: 1;
+  }
+
+  /* 선택 레이블: 헤더가 좁아지면 숨긴다 */
+  .app-header-sel {
+    display: none;
+  }
+}
+
+/* ── 그래프 패인 컨테이너 쿼리: 좁을 때 보조 컬럼 숨김 ── */
+/* 그래프 패인이 휴대폰 폭만큼 좁으면 author · date 를 숨겨 subject 공간을 확보한다.
+   넓은 화면에서 changes 를 연 38% 패인(1280px 기준 약 486px)은 그대로 둔다 */
+@container (max-width: 440px) {
+  .gl-author,
+  .gl-date {
+    display: none;
+  }
 }
