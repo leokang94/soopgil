@@ -30,13 +30,25 @@ All tokens use `light-dark(lightValue, darkValue)`. `data-theme` selects the pal
 
 ### Surface hierarchy
 
-**Forest** (default) — trail-map greens and survey-paper cream. Identity: calm, grounded, forest floor dark / sage-paper light.
+| Token           | Role                                            |
+| --------------- | ----------------------------------------------- |
+| `--header-band` | Deepest — app header + column header background |
+| `--bg`          | Base content area background                    |
+| `--surface`     | Hover rows, search bar, picker body             |
+| `--surface-2`   | Selected/cursor row, raised buttons             |
+| `--border`      | 1 px dividers                                   |
 
 ### Palettes
 
 **Forest** (default) — forest-green accent, sage-paper light / dark forest floor. Dark surface steps are distinct enough to read panel hierarchy without lines.
 
-**Contrast** — same forest hues, maximized contrast (fg ≥ 7:1 against bg). Near-black dark background, near-white light background. Accent and semantic colors are more saturated so meaning reads without color calibration.
+| Role        | Dark value              | Light value       |
+| ----------- | ----------------------- | ----------------- |
+| header-band | `0.138 0.014 165`       | `0.945 0.008 145` |
+| bg          | `0.168 0.012 160`       | `0.978 0.004 140` |
+| surface     | `0.198 0.013 160`       | `0.958 0.007 140` |
+| surface-2   | `0.242 0.014 160`       | `0.930 0.009 140` |
+| accent      | `0.74 0.16 145` (green) | `0.58 0.17 145`   |
 
 Lanes 0–7: green · vermilion · ultramarine · yellow · plum · teal · violet · moss.
 
@@ -50,14 +62,76 @@ Geist Mono Highlight uses `@font-palette-values`. Six named palettes (`--forest-
 
 ## Tokens
 
-- **Spacing**: 4px base (`--sp-1` 4 … `--sp-6` 24). Spacing is tight inside a row and generous between panes.
-- **Radius**: two values only. `--r-1` 3px for chips, inputs and buttons. `--r-2` 6px for overlays and toasts.
-- **Shadow**: one soft elevation (`--shadow-overlay`), used only on overlays and toasts. Bordered elements carry no shadow.
-- **Motion**: 120ms ease-out, used only for overlays opening. Nothing moves under `prefers-reduced-motion`.
+| Token              | Value                                  |
+| ------------------ | -------------------------------------- |
+| `--sp-1 … --sp-6`  | 4 · 8 · 12 · 16 · 20 · 24 px           |
+| `--r-1`            | 3 px — chips, inputs, buttons          |
+| `--r-2`            | 6 px — overlays, toasts                |
+| `--dur`            | 120 ms ease-out — overlays only        |
+| `--shadow-overlay` | Soft elevation on overlays/toasts only |
 
 ## Craft decisions
 
 ### Graph layout
+
+Rows are 28 px tall (36 px on coarse-pointer devices). The row is a flex line with six columns:
+
+| Column         | Width                                    | Notes                              |
+| -------------- | ---------------------------------------- | ---------------------------------- |
+| Ref / Tag      | user-draggable, default 140 px           | right-aligned chips                |
+| Graph          | user-draggable, min = lane-count × 16 px | SVG lanes + avatar overlay         |
+| Commit message | flexible                                 | inline chips on narrow             |
+| Author         | 100 px, hidden ≤ 440 px                  | muted                              |
+| Date           | 65 px                                    | tabular 'Dec 28' or 'Dec 28, 2024' |
+| SHA            | 68 px                                    | faint mono                         |
+
+Column widths persist in `localStorage` (`soopgil.graphCols`).
+
+### Nodes
+
+- **Regular commit** (`●`): circular avatar (≈18 px diameter) with 2 px lane-color ring. If `authorAvatar` is unavailable or fails to load, an initials circle with a name-hash `--lane-N` background is shown instead.
+- **Merge commit** (`◆`): small filled circle (r ≈ 4 px) in lane color.
+- **Working tree**: dashed outline circle.
+
+Lane lines are 2 px; bends use cubic bezier curves.
+
+### Ref chips
+
+Chips appear in the ref column, right-aligned, max 2 visible + `+N` overflow:
+
+- **HEAD branch**: check icon, accent fill background.
+- **Local branch**: branch icon, lane-color border. If the same-named remote exists, a globe icon (⊕) is appended inline.
+- **Remote-only**: globe icon, faint dashed border.
+- **Tag**: tag icon, warn color.
+
+A 1 px lane-color horizontal line runs from the left edge of the graph column to the node center, connecting ref chips visually to the node.
+
+### Search bar
+
+Always visible between the app header and the graph column header. `placeholder` shows the current scope. `/` focuses the input from anywhere in the graph. `Tab` cycles scope (unified / branch / message); `Enter` commits; `Esc` clears and blurs. `n` / `N` navigate matches after commit; `Ctrl-Y` copies the matched value.
+
+### Right detail panel
+
+Slice C owns: selected commit's meta, changed files, file → diff expand. One pane that deepens on demand.
+
+### Changes view
+
+- **File list**: status letter (A/M/D/R) in semantic color; directory muted, basename fg; left-truncated paths.
+- **Tree / Flat**: segmented toggle. Single-child chains merge.
+- **Diff**: add/del tinted backgrounds via `color-mix`. Hunk headers muted band. Tabular line numbers.
+- **Split**: each half clips/scrolls independently; falls back to unified below 720 px own width.
+- **Syntax**: Geist Mono Highlight color font; palette overridden per theme via `@font-palette-values`.
+- **Review threads**: `+` gutter button (always visible on coarse-pointer); composer opens under last selected line.
+
+### Controls
+
+Buttons ranked by importance: `.btn` ghost, `.btn-primary` accent fill. All targets ≥ 24 px (36 px on coarse pointer). Focus: 2 px accent ring (`:focus-visible`).
+
+### Responsive layout
+
+- ≤ 900 px viewport: graph and Changes shown one at a time.
+- ≤ 440 px graph-pane container: ref column and author column hidden; inline ref chips appear before the subject.
+- Split diff falls back to unified below 720 px; preference not overwritten.
 
 ## Slop audit
 

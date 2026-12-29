@@ -8,6 +8,7 @@ import type {
   Uncommitted,
 } from "../../shared/schemas.ts"
 import { UNCOMMITTED } from "../../shared/schemas.ts"
+import { avatarUrl } from "../avatar.ts"
 import { type GitError, GitService } from "./git.ts"
 
 const REF_FORMAT =

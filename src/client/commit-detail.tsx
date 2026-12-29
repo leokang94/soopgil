@@ -16,6 +16,7 @@ import {
 } from "./api.ts"
 import { Avatar } from "./avatar.tsx"
 import { type FileGroup, FileList, type FilesMode } from "./changes/file-list.tsx"
+import { IconCopy, RefChips } from "./ref-chips.tsx"
 import "./commit-detail.css"
 
 // ── 날짜 포매터 ──────────────────────────────────────────────────────────────

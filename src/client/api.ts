@@ -11,6 +11,7 @@ import {
 import {
   ClientConfigSchema,
   type CommitDetail,
+  CommitDetailSchema,
   type RepoSnapshot,
   RepoSnapshotSchema,
   ReviewTargetSchema,

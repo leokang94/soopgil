@@ -1,5 +1,6 @@
 import { Context, Effect, Layer } from "effect"
 import type { CommitDetail, Ref } from "../../shared/schemas.ts"
+import { avatarUrl } from "../avatar.ts"
 import { type GitError, GitService } from "./git.ts"
 
 // NUL 로 구분된 필드: hash, parents, author name, author email, author date, committer name, committer email, commit date, raw body

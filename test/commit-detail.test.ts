@@ -7,6 +7,7 @@ import {
   CommitDetailService,
   CommitDetailServiceLive,
 } from "../src/server/services/commit-detail.ts"
+import { GitServiceLive } from "../src/server/services/git.ts"
 
 async function makeRepo(): Promise<string> {
   const raw = join(tmpdir(), `soopgil-cd-${Date.now()}`)

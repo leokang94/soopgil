@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test"
+import { createHash } from "node:crypto"
 import { avatarUrl } from "../src/server/avatar.ts"
 
 describe("avatarUrl: GitHub noreply (id+login 형식)", () => {
