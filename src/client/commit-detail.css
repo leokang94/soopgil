@@ -1,0 +1,272 @@
+/* CommitDetailPanel / TargetDetailPanel 스타일 — 테마 토큰만 사용한다 */
+
+/* ── 패널 래퍼 (app-shell 이 씌운다) ── */
+.cd-wrap {
+  width: 420px;
+  flex: none;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 좁은 화면에서 전체 폭을 차지한다 */
+@media (max-width: 900px) {
+  .cd-wrap {
+    width: 100%;
+    flex: 1;
+  }
+}
+
+/* ── CommitDetailPanel ── */
+.cd {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  overflow-y: auto;
+  outline: none;
+  font-size: var(--fs-2);
+  color: var(--fg);
+  background: var(--bg);
+}
+
+.cd-loading {
+  padding: var(--sp-3);
+  color: var(--muted);
+}
+
+.cd-err {
+  padding: var(--sp-2) var(--sp-3);
+  color: var(--del);
+  background: color-mix(in oklch, var(--del) 10%, var(--surface));
+  font-size: var(--fs-1);
+}
+
+/* 헤더: icon · short SHA · copy · close */
+.cd-header {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-2);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  min-height: 32px;
+  flex: none;
+}
+
+.cd-icon {
+  color: var(--accent);
+  font-size: var(--fs-3);
+  flex: none;
+}
+
+.cd-sha-short {
+  font-family: var(--font-mono);
+  font-size: var(--fs-2);
+  color: var(--accent);
+}
+
+.cd-grow {
+  flex: 1;
+}
+
+/* ref chip 줄 */
+.cd-refs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  padding: var(--sp-2) var(--sp-3) 0;
+  flex: none;
+}
+
+/* 커밋 제목 */
+.cd-subject {
+  padding: var(--sp-2) var(--sp-3);
+  font-size: var(--fs-4);
+  font-weight: 600;
+  line-height: 1.4;
+  flex: none;
+  word-break: break-word;
+}
+
+/* 작성자 행 */
+.cd-author {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  padding: 0 var(--sp-3) var(--sp-2);
+  flex: none;
+}
+
+.cd-author-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.cd-author-name {
+  font-weight: 500;
+}
+
+.cd-author-email {
+  font-size: var(--fs-1);
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cd-date {
+  font-size: var(--fs-1);
+  color: var(--muted);
+  display: flex;
+  gap: var(--sp-1);
+  flex-wrap: wrap;
+}
+
+.cd-date-rel {
+  color: var(--faint);
+}
+
+/* 커미터 행 */
+.cd-committer {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 0 var(--sp-3) var(--sp-2);
+  font-size: var(--fs-1);
+  color: var(--muted);
+  flex: none;
+}
+
+/* 전체 SHA */
+.cd-full-sha {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: 0 var(--sp-3) var(--sp-2);
+  flex: none;
+}
+
+.cd-sha-long {
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  color: var(--faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+
+/* 부모 chip 줄 */
+.cd-parents {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  padding: 0 var(--sp-3) var(--sp-2);
+  font-size: var(--fs-1);
+  flex: none;
+}
+
+.cd-parent-btn {
+  font-family: var(--font-mono);
+  cursor: pointer;
+}
+
+/* 커밋 본문 */
+.cd-body {
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  font-size: var(--fs-2);
+  /* 본문은 산문이다 — 한글 문장이 mono 폭에 벌어지지 않게 UI 서체로 읽는다 */
+  font-family: var(--font-sans);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--fg);
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+
+/* 파일 섹션 */
+.cd-files {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-top: 1px solid var(--border);
+  overflow-y: auto;
+}
+
+/* CommitDetail 하위에서 파일 포커스 테두리 — files.css 의 .cv:focus-within 규칙을 흉내 낸다 */
+.cd:focus-within .cv-file.active {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+/* ── TargetDetailPanel ── */
+.td {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  outline: none;
+  font-size: var(--fs-2);
+  color: var(--fg);
+  background: var(--bg);
+}
+
+.td-header {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-2);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  min-height: 32px;
+  flex: none;
+  font-weight: 500;
+}
+
+.td-header-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+
+.td-commit {
+  padding: var(--sp-2);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  flex: none;
+}
+
+.td-files {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.td-err {
+  padding: var(--sp-2) var(--sp-3);
+  color: var(--del);
+  background: color-mix(in oklch, var(--del) 10%, var(--surface));
+  font-size: var(--fs-1);
+}
+
+/* TargetDetail 하위 파일 포커스 테두리 */
+.td:focus-within .cv-file.active {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}

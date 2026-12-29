@@ -94,6 +94,10 @@ export interface ChangesViewProps {
   readonly onCycleAppearance: () => void
   // CLI --target <id> 가 URL 에 심어 놓은 초기 review target ID
   readonly urlTargetId?: string
+  // diff 모드에서 Esc/뒤로 버튼 → detail 모드로 돌아간다. 없으면 onClose 를 호출한다
+  readonly onBack?: () => void
+  // detail 패널에서 고른 파일 — diff 모드 첫 로드 때 이 파일을 우선 선택한다
+  readonly initialFileId?: string
 }
 
 interface PatchState {
@@ -276,9 +280,12 @@ export function ChangesView(props: ChangesViewProps) {
     setSnap(result.data)
     // Solid 2 의 setter 는 flush 전까지 memo 에 반영되지 않으므로 받은 데이터로 바로 순서를 만든다
     const list = displayOrder(result.data.files)
-    // 같은 파일이 group 을 옮겨도(stage 후 등) 따라간다
+    // group 이동(stage 후 등)에도 path 로 따라간다. initialFileId 는 prev 가 전혀 없을 때만 쓴다
     const keep =
-      list.find((f) => f.id === prev?.id) ?? list.find((f) => f.path === prev?.path) ?? list[0]
+      list.find((f) => f.id === prev?.id) ??
+      list.find((f) => f.path === prev?.path) ??
+      list.find((f) => !!props.initialFileId && f.id === props.initialFileId) ??
+      list[0]
     setSelectedId(keep?.id ?? null)
   }
 
@@ -657,7 +664,8 @@ export function ChangesView(props: ChangesViewProps) {
           setQuery("")
           setSearchOpen(false)
         } else if (sel()) setSel(null)
-        else props.onClose()
+        // diff 모드에서 Esc → detail 로 돌아간다. onBack 없으면 기존대로 닫는다
+        else (props.onBack ?? props.onClose)()
         break
       default:
         return
@@ -831,6 +839,13 @@ export function ChangesView(props: ChangesViewProps) {
             </span>
           </Show>
           <span class="grow" />
+          <Show when={props.onBack}>
+            {(onBack) => (
+              <button type="button" class="btn" onClick={onBack()} title="Esc — detail 로 돌아가기">
+                ← 세부 정보
+              </button>
+            )}
+          </Show>
           <button
             type="button"
             class="btn"

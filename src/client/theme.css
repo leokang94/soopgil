@@ -133,31 +133,34 @@
   --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
 
   /* forest 팔레트 — light-dark(밝은값, 어두운값).
-     밝은값: 측량 지도 종이(sage). 어두운값: 숲 바닥(청록 neutral). */
-  --bg: light-dark(oklch(0.982 0.004 140), oklch(0.185 0.012 160));
-  --surface: light-dark(oklch(0.958 0.007 140), oklch(0.215 0.013 160));
-  --surface-2: light-dark(oklch(0.93 0.009 140), oklch(0.255 0.014 160));
-  --border: light-dark(oklch(0.87 0.01 145), oklch(0.31 0.014 160));
-  --fg: light-dark(oklch(0.25 0.02 160), oklch(0.93 0.008 110));
-  --muted: light-dark(oklch(0.46 0.018 150), oklch(0.7 0.014 140));
-  --faint: light-dark(oklch(0.6 0.014 150), oklch(0.55 0.014 150));
-  --accent: light-dark(oklch(0.6 0.17 50), oklch(0.76 0.16 60));
-  --accent-fg: light-dark(oklch(0.99 0.01 60), oklch(0.2 0.03 60));
+     dark: 패널 구분이 분명한 어두운 청록 neutral (GitKraken 계열).
+     light: 측량 지도 종이(sage) 기조.
+     --header-band: 가장 어두운 단계 — 헤더와 컬럼 헤더 배경 */
+  --bg: light-dark(oklch(0.978 0.004 140), oklch(0.168 0.012 160));
+  --header-band: light-dark(oklch(0.945 0.008 145), oklch(0.138 0.014 165));
+  --surface: light-dark(oklch(0.958 0.007 140), oklch(0.198 0.013 160));
+  --surface-2: light-dark(oklch(0.93 0.009 140), oklch(0.242 0.014 160));
+  --border: light-dark(oklch(0.86 0.01 145), oklch(0.3 0.014 160));
+  --fg: light-dark(oklch(0.22 0.02 160), oklch(0.93 0.008 110));
+  --muted: light-dark(oklch(0.46 0.018 150), oklch(0.68 0.014 140));
+  --faint: light-dark(oklch(0.6 0.014 150), oklch(0.52 0.012 150));
+  --accent: light-dark(oklch(0.58 0.17 145), oklch(0.74 0.16 145));
+  --accent-fg: light-dark(oklch(0.99 0.005 145), oklch(0.16 0.025 145));
   --add: light-dark(oklch(0.55 0.14 145), oklch(0.76 0.14 145));
   --del: light-dark(oklch(0.55 0.18 25), oklch(0.7 0.16 25));
   --warn: light-dark(oklch(0.62 0.13 75), oklch(0.82 0.13 85));
   --hit: light-dark(oklch(0.85 0.14 90 / 0.45), oklch(0.82 0.13 85 / 0.18));
   /* light-dark() 는 색만 받는다 — 길이는 밖에 둔다 */
-  --shadow-overlay: 0 12px 32px light-dark(oklch(0.3 0.02 160 / 0.18), oklch(0.05 0.01 160 / 0.55));
+  --shadow-overlay: 0 12px 32px light-dark(oklch(0.3 0.02 160 / 0.18), oklch(0.04 0.01 160 / 0.6));
 
-  /* trail 페인트 — 등산로 blaze 색. accent(주황)는 일부러 뺐다 */
-  --lane-0: light-dark(oklch(0.56 0.19 28), oklch(0.72 0.17 28));
-  --lane-1: light-dark(oklch(0.66 0.14 85), oklch(0.84 0.14 95));
+  /* lane 색 — forest: 자연 계열 8색, 첫 lane 은 accent 녹색 */
+  --lane-0: light-dark(oklch(0.55 0.17 145), oklch(0.76 0.17 145));
+  --lane-1: light-dark(oklch(0.56 0.19 28), oklch(0.72 0.17 28));
   --lane-2: light-dark(oklch(0.52 0.16 262), oklch(0.72 0.13 262));
-  --lane-3: light-dark(oklch(0.55 0.14 145), oklch(0.78 0.14 145));
+  --lane-3: light-dark(oklch(0.66 0.14 85), oklch(0.84 0.14 95));
   --lane-4: light-dark(oklch(0.52 0.15 335), oklch(0.73 0.13 335));
   --lane-5: light-dark(oklch(0.55 0.1 200), oklch(0.77 0.1 195));
-  --lane-6: light-dark(oklch(0.42 0.01 150), oklch(0.88 0.01 100));
+  --lane-6: light-dark(oklch(0.52 0.12 290), oklch(0.7 0.1 290));
   --lane-7: light-dark(oklch(0.55 0.09 115), oklch(0.72 0.09 115));
 }
 
@@ -179,6 +182,7 @@
 /* ── contrast 팔레트 — forest 색조를 유지하며 명도 대비를 높인다 ─────────────── */
 :root[data-theme="contrast"] {
   --bg: light-dark(oklch(0.995 0.001 140), oklch(0.07 0.008 160));
+  --header-band: light-dark(oklch(0.975 0.002 140), oklch(0.045 0.006 160));
   --surface: light-dark(oklch(0.985 0.002 140), oklch(0.12 0.01 160));
   --surface-2: light-dark(oklch(0.965 0.004 140), oklch(0.17 0.012 160));
   --border: light-dark(oklch(0.72 0.016 150), oklch(0.38 0.016 160));
@@ -216,6 +220,7 @@
   /* Dracula dark: bg #282a36, current-line #44475a, fg #f8f8f2, comment #6272a4
      Alucard light: bg #fffbeb, floating #efeddc, fg #1f1f1f, comment #6c664b */
   --bg: light-dark(oklch(0.987 0.021 95), oklch(0.288 0.022 277));
+  --header-band: light-dark(oklch(0.96 0.025 97), oklch(0.238 0.02 277));
   --surface: light-dark(oklch(0.943 0.023 101), oklch(0.345 0.027 278));
   --surface-2: light-dark(oklch(0.934 0.014 93), oklch(0.403 0.032 278));
   --border: light-dark(oklch(0.843 0.016 99), oklch(0.45 0.028 278));
@@ -376,7 +381,9 @@ select.field {
 .chip {
   display: inline-flex;
   align-items: center;
+  gap: 3px;
   height: 18px;
+  min-width: 0;
   padding: 0 5px;
   font-family: var(--font-mono);
   font-size: var(--fs-1);
@@ -385,6 +392,16 @@ select.field {
   border-radius: var(--r-1);
   border: 1px solid var(--border);
   color: var(--muted);
+}
+.chip > svg,
+.chip-remote-icon {
+  flex-shrink: 0;
+}
+/* 열이 좁으면 아이콘은 두고 이름만 줄인다 — chip 이 열 밖으로 밀려나지 않게 */
+.chip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 /* 로컬 branch 는 자기 lane 색 테두리 — `--chip` 을 inline 으로 넘긴다 */
 .chip-branch {
@@ -397,10 +414,9 @@ select.field {
   border-color: transparent;
   font-weight: 600;
 }
-.chip-tag::before {
-  content: "#";
-  color: var(--faint);
-  margin-right: 1px;
+.chip-tag {
+  color: var(--warn);
+  border-color: color-mix(in oklch, var(--warn) 45%, transparent);
 }
 .chip-remote {
   color: var(--faint);

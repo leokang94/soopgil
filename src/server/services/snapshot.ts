@@ -13,7 +13,7 @@ import { type GitError, GitService } from "./git.ts"
 const REF_FORMAT =
   "%(refname)%00%(objectname)%00%(objecttype)%00%(*objectname)%00%(*objecttype)%00%(symref)"
 // %ct 는 graph layout 의 topo sort 가 `--date-order` 와 같은 기준(committer date)을 쓰도록 함께 받는다
-const LOG_FORMAT = "--format=tformat:%H%x00%P%x00%s%x00%an%x00%at%x00%ct"
+const LOG_FORMAT = "--format=tformat:%H%x00%P%x00%s%x00%an%x00%ae%x00%at%x00%ct"
 
 const HEADS = "refs/heads/"
 const REMOTES = "refs/remotes/"
@@ -36,6 +36,7 @@ interface ParsedCommit {
   parents: string[]
   subject: string
   author: string
+  authorEmail: string
   authorDate: number
   commitDate: number
 }
@@ -63,14 +64,23 @@ function parseLog(text: string): ParsedCommit[] {
   const result: ParsedCommit[] = []
   for (const rec of text.split("\n").filter((l) => l.trim())) {
     const parts = rec.split("\0")
-    if (parts.length < 6) continue
-    const [hash = "", parentsStr = "", subject = "", author = "", atStr = "", ctStr = ""] = parts
+    if (parts.length < 7) continue
+    const [
+      hash = "",
+      parentsStr = "",
+      subject = "",
+      author = "",
+      authorEmail = "",
+      atStr = "",
+      ctStr = "",
+    ] = parts
     if (!OID.test(hash)) continue
     result.push({
       hash,
       parents: parentsStr ? parentsStr.split(" ").filter(Boolean) : [],
       subject,
       author,
+      authorEmail,
       authorDate: Number(atStr) || 0,
       commitDate: Number(ctStr) || 0,
     })
@@ -285,6 +295,7 @@ export const SnapshotServiceLive = Layer.effect(
             shortHash: UNCOMMITTED,
             parents: head ? [head] : [],
             author: "",
+            authorEmail: "",
             authorDate: 0,
             // 작업 트리는 항상 그래프 맨 위에 와야 하므로 가장 최신 시각으로 둔다
             commitDate: Number.MAX_SAFE_INTEGER,
@@ -299,6 +310,8 @@ export const SnapshotServiceLive = Layer.effect(
             shortHash: c.hash.slice(0, 7),
             parents: c.parents,
             author: c.author,
+            authorEmail: c.authorEmail,
+            authorAvatar: avatarUrl(c.authorEmail),
             authorDate: c.authorDate,
             commitDate: c.commitDate,
             subject: c.subject,
