@@ -10,6 +10,8 @@ import {
 } from "../shared/changes.ts"
 import {
   ClientConfigSchema,
+  type CommitDetail,
+  CommitDetailSchema,
   type RepoSnapshot,
   RepoSnapshotSchema,
   ReviewTargetSchema,
@@ -208,3 +210,10 @@ export const fetchSettings = () => getJson("/api/config", SettingsResponseSchema
 export const saveSettings = (patch: SettingsPatch) => postJson("/api/config", patch, "PUT")
 export const openInEditor = (root: string, path: string, line: number) =>
   postJson("/api/open", { root, path, line })
+
+/** GET /api/commit?root=...&rev=... — CommitDetail */
+export const fetchCommitDetail = (
+  root: string,
+  rev: string,
+): Effect.Effect<CommitDetail, ApiError> =>
+  getJson(`/api/commit?${new URLSearchParams({ root, rev })}`, CommitDetailSchema)

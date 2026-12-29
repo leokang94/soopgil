@@ -7,6 +7,7 @@ import {
   blobRoute,
   changesRoute,
   clientConfigRoute,
+  commitDetailRoute,
   commitRoute,
   diffRoute,
   discardRoute,
@@ -22,6 +23,7 @@ import {
   watchRoute,
 } from "./routes.ts"
 import { ChangesServiceLive } from "./services/changes.ts"
+import { CommitDetailServiceLive } from "./services/commit-detail.ts"
 import type { SoopgilConfig } from "./services/config.ts"
 import { ConfigService, ConfigServiceLive } from "./services/config.ts"
 import { GitServiceLive } from "./services/git.ts"
@@ -45,6 +47,7 @@ const AppLayer = Layer.mergeAll(
   GitServiceLive,
   SnapshotServiceLive.pipe(Layer.provide(GitServiceLive)),
   ChangesServiceLive.pipe(Layer.provide(GitServiceLive)),
+  CommitDetailServiceLive.pipe(Layer.provide(GitServiceLive)),
   SelectionServiceLive,
   WatchServiceLive,
   ConfigServiceLive,
@@ -158,6 +161,8 @@ export async function startServer(
           return runtime.runPromise(applyRoute(req))
         if (url.pathname === "/api/discard" && req.method === "POST")
           return runtime.runPromise(discardRoute(req))
+        if (url.pathname === "/api/commit" && req.method === "GET")
+          return runtime.runPromise(commitDetailRoute(url))
         if (url.pathname === "/api/commit" && req.method === "POST")
           return runtime.runPromise(commitRoute(req))
         if (url.pathname === "/api/watch" && req.method === "GET")

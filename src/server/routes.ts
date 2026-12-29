@@ -14,6 +14,7 @@ import { editorArgv } from "../shared/editor.ts"
 import type { ReviewRequest, SelectionData } from "../shared/schemas.ts"
 import {
   ClientConfigSchema,
+  CommitDetailSchema,
   OpenRequestSchema,
   ReviewRequestSchema,
   SelectionDataSchema,
@@ -21,6 +22,7 @@ import {
   SettingsResponseSchema,
 } from "../shared/schemas.ts"
 import { type ChangesError, ChangesService, type FileRef } from "./services/changes.ts"
+import { CommitDetailService } from "./services/commit-detail.ts"
 import { ConfigService, configPath } from "./services/config.ts"
 import { PluginsService } from "./services/plugins.ts"
 import { SelectionService } from "./services/selection.ts"
@@ -353,4 +355,19 @@ export const openRoute = (req: Request): Effect.Effect<Response, never, ConfigSe
     // editor 는 서버보다 오래 살 수 있으니 기다리지 않고 떼어 낸다
     Bun.spawn(argv, { stdin: "ignore", stdout: "ignore", stderr: "ignore" }).unref()
     return ok()
+  })
+
+// GET /api/commit?root=<path>&rev=<rev> — 커밋 상세 (CommitDetail)
+export const commitDetailRoute = (url: URL): Effect.Effect<Response, never, CommitDetailService> =>
+  Effect.gen(function* () {
+    const root = url.searchParams.get("root")
+    const rev = url.searchParams.get("rev")
+    if (!root || !rev) return new Response("root·rev 파라미터 필요", { status: 400 })
+    const svc = yield* CommitDetailService
+    const result = yield* Effect.exit(svc.getDetail(root, rev))
+    if (result._tag === "Success") {
+      return Response.json(Schema.encodeSync(CommitDetailSchema)(result.value))
+    }
+    // git show 가 없는 rev 를 거절하면 non-zero — 404 로 돌려준다
+    return new Response(String(result.cause), { status: 404 })
   })

@@ -20,12 +20,11 @@
   gap: var(--sp-3);
   padding: 0 var(--sp-3);
   height: 40px;
-  background: var(--surface);
+  background: var(--header-band);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
 
-/* 좁은 header 에서 줄바꿈하지 않고 말줄임 — header 높이(40px)가 그대로여야 한다 */
 .app-header-repo,
 .app-header-branch {
   min-width: 0;
@@ -45,11 +44,12 @@
   color: var(--fg);
 }
 
-/* blaze 글리프 — accent 색, 오른쪽 여백 */
+/* branch 앞 accent 마커 */
 .app-header-branch::before {
-  content: "▌";
+  content: "⑂";
   color: var(--accent);
-  margin-right: 3px;
+  margin-right: 4px;
+  font-style: normal;
 }
 
 .app-header-sel {
@@ -79,55 +79,61 @@
   gap: var(--sp-2);
 }
 
-/* ── 검색 바 ── */
+/* ── 검색 바 — 항상 표시 ── */
 
 .app-search {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
-  padding: var(--sp-1) var(--sp-3);
+  padding: 0 var(--sp-3);
+  height: 32px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
 
-.app-search-slash {
+.app-search-icon {
   color: var(--faint);
-  font-family: var(--font-mono);
-  font-size: var(--fs-2);
+  flex-shrink: 0;
 }
 
 .app-search-input {
+  flex: 1;
+  min-width: 0;
   background: transparent;
   border: none;
   outline: none;
   color: var(--fg);
   font-size: var(--fs-2);
-  font-family: var(--font-mono);
-  /* 넓은 화면: 고정, 좁은 화면: 나머지 채움 */
-  width: 200px;
-  min-width: 60px;
 }
 
-.app-search-query {
-  font-family: var(--font-mono);
-  font-size: var(--fs-2);
-  color: var(--fg);
+.app-search-input::placeholder {
+  color: var(--faint);
 }
 
-/* scope 필 */
-.app-search-pill {
-  padding: 0 var(--sp-1);
-  background: var(--surface-2);
-  border-radius: var(--r-1);
+.app-search-count {
   color: var(--muted);
   font-size: var(--fs-1);
-  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .app-search-nomatch {
   color: var(--del);
   font-size: var(--fs-1);
+  flex-shrink: 0;
+}
+
+.app-search-clear {
+  flex-shrink: 0;
+  /* .btn 의 24px 최소 높이를 유지하고, coarse pointer 에서는 36px 로 확장 */
+  padding: 0 var(--sp-1);
+  font-size: 10px;
+}
+
+@media (pointer: coarse) {
+  .app-search-clear {
+    min-height: 36px;
+  }
 }
 
 /* ── 본문 레이아웃 ── */
@@ -141,8 +147,9 @@
 .app-graph-pane {
   min-width: 0;
   overflow: hidden;
-  /* 행 콘텐츠가 컨테이너 너비를 쿼리할 수 있도록 */
-  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
 }
 
 .app-graph-pane-split {
@@ -169,7 +176,135 @@
   z-index: 200;
 }
 
-/* ── 그래프 목록 행 ── */
+/* ── 그래프 wrapper ── */
+/* CSS 변수 --ref-col-w / --graph-col-w 를 GraphList 가 inline style 로 주입한다 */
+
+.gl-wrapper {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  container-type: inline-size;
+}
+
+/* ── 컬럼 헤더 ── */
+
+.gl-col-header {
+  display: flex;
+  align-items: center;
+  height: 26px;
+  background: var(--header-band);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  font-size: var(--fs-1);
+  color: var(--muted);
+  user-select: none;
+  /* JS 로 scrollLeft 를 동기화하므로 overflow: hidden 으로 고정 */
+  overflow: hidden;
+}
+
+.gl-col-ref-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: var(--ref-col-w, 180px);
+  min-width: var(--ref-col-w, 180px);
+  padding: 0 var(--sp-2);
+  border-right: 1px solid var(--border);
+  flex-shrink: 0;
+  overflow: hidden;
+  position: relative;
+}
+
+.gl-col-graph-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: var(--graph-col-w, 80px);
+  min-width: var(--graph-col-w, 80px);
+  padding: 0 var(--sp-2);
+  border-right: 1px solid var(--border);
+  flex-shrink: 0;
+  overflow: hidden;
+  position: relative;
+}
+
+.gl-col-subject-header {
+  flex: 1;
+  padding: 0 var(--sp-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gl-col-author-header {
+  width: 100px;
+  padding: 0 var(--sp-2);
+  flex-shrink: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gl-col-date-header {
+  width: 65px;
+  padding: 0 var(--sp-2);
+  flex-shrink: 0;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.gl-col-sha-header {
+  width: 68px;
+  padding: 0 var(--sp-2);
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
+/* 열 너비 드래그 핸들 버튼 — 표시선은 ::after 로 좁게, 클릭 영역은 24px */
+.gl-drag-handle {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 24px;
+  cursor: col-resize;
+  background: transparent;
+  border: none;
+  padding: 0;
+}
+
+@media (pointer: coarse) {
+  .gl-drag-handle {
+    width: 36px;
+  }
+}
+
+.gl-drag-handle::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: transparent;
+}
+
+.gl-drag-handle:hover::after {
+  background: var(--accent);
+  opacity: 0.6;
+}
+
+/* ── 스크롤 container ── */
+
+.gl-scroll {
+  flex: 1;
+  position: relative;
+  overflow-y: scroll;
+  overflow-x: auto;
+}
+
+/* ── 그래프 행 ── */
 
 .gl-row {
   position: absolute;
@@ -177,12 +312,10 @@
   right: 0;
   display: flex;
   align-items: center;
-  gap: var(--sp-4);
-  /* 왼쪽: SVG 레인 앞 여백; 오른쪽: 날짜·해시 오른 여백 */
-  padding: 0 var(--sp-3) 0 var(--sp-3);
+  /* 왼쪽 2px accent 바 자리 확보 (selected 상태) */
+  border-left: 2px solid transparent;
   cursor: pointer;
   box-sizing: border-box;
-  border-left: 2px solid transparent;
 }
 
 .gl-row:hover {
@@ -191,10 +324,10 @@
 
 .gl-row-selected {
   background: var(--surface-2);
-  border-left-color: transparent; /* focus 클래스가 없을 때는 테두리 없음 */
+  border-left-color: var(--accent);
 }
 
-/* 그래프 목록이 포커스를 갖고 있을 때 커서 행 1px inset accent 아웃라인 */
+/* 목록이 포커스를 갖고 있을 때 커서 행 1px inset accent 아웃라인 */
 .gl-focused .gl-row-selected {
   outline: 1px solid var(--accent);
   outline-offset: -1px;
@@ -204,37 +337,132 @@
   background: var(--hit);
 }
 
-/* 현재 매치 — hit 색에 warn 을 20% 섞어 더 따뜻하게 강조 */
 .gl-row-current {
   background: color-mix(in oklch, var(--warn) 20%, var(--hit));
   outline: 1px solid color-mix(in oklch, var(--warn) 50%, transparent);
   outline-offset: -1px;
 }
 
-/* ── 행 콘텐츠 ── */
+/* ── 열 — ref ── */
 
-.gl-row-content {
+.gl-ref-col {
+  width: var(--ref-col-w, 180px);
+  min-width: var(--ref-col-w, 180px);
   display: flex;
-  gap: 0.4rem;
   align-items: center;
+  justify-content: flex-end;
+  padding: 0 var(--sp-2);
+  flex-shrink: 0;
   overflow: hidden;
-  flex: 1;
+  align-self: stretch;
+}
+
+/* ref chip 묶음 — right-align, gap */
+.gl-ref-chips {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  justify-content: flex-end;
+  overflow: hidden;
   min-width: 0;
 }
 
-.gl-uncommitted-content {
+/* ── 열 — graph ── */
+
+.gl-graph-col {
+  width: var(--graph-col-w, 80px);
+  min-width: var(--graph-col-w, 80px);
+  flex-shrink: 0;
+  position: relative;
+  overflow: visible;
+  align-self: stretch;
   display: flex;
-  gap: 0.5rem;
   align-items: center;
-  overflow: hidden;
+}
+
+/* avatar HTML overlay — absolute inside gl-graph-col */
+.gl-node-avatar {
+  position: absolute;
+  pointer-events: none;
+}
+
+/* ── 열 — subject / author / date / sha ── */
+
+.gl-subject-col {
   flex: 1;
   min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  overflow: hidden;
+  padding: 0 var(--sp-2);
 }
+
+.gl-author-col {
+  width: 100px;
+  flex-shrink: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  padding: 0 var(--sp-2);
+}
+
+.gl-date-col {
+  width: 65px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 0 var(--sp-2);
+}
+
+.gl-sha-col {
+  width: 68px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 var(--sp-2);
+}
+
+/* ── 텍스트 ── */
+
+.gl-subject {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg);
+  font-size: var(--fs-2);
+}
+
+.gl-author {
+  color: var(--muted);
+  font-size: var(--fs-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gl-date {
+  color: var(--faint);
+  font-size: var(--fs-1);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.gl-hash {
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  white-space: nowrap;
+}
+
+/* ── 작업 트리 행 ── */
 
 .gl-uncommitted-label {
   color: var(--muted);
   font-size: var(--fs-2);
   flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .gl-uncommitted-counts {
@@ -259,46 +487,43 @@
   color: var(--del);
 }
 
-.gl-subject {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--fg);
-  font-size: var(--fs-2);
+/* ── 인라인 chips (좁은 화면에서만 표시) ── */
+
+.gl-inline-chips {
+  display: none;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
 }
 
-.gl-author {
+/* ── chip 추가 요소 ── */
+
+/* globe 아이콘 (remote 쌍 표시) */
+.chip-remote-icon {
+  display: inline-flex;
+  align-items: center;
+  opacity: 0.75;
+  margin-left: 1px;
+}
+
+/* +N overflow chip */
+.chip-overflow {
+  font-size: var(--fs-1);
   color: var(--muted);
-  font-size: var(--fs-1);
-  flex-shrink: 0;
-  max-width: 120px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.gl-date {
-  color: var(--faint);
-  font-size: var(--fs-1);
-  flex-shrink: 0;
-  min-width: 52px;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-.gl-hash {
-  color: var(--faint);
   font-family: var(--font-mono);
-  font-size: var(--fs-1);
+  padding: 0 3px;
   flex-shrink: 0;
 }
+
+/* ── loading more ── */
 
 .gl-loading-more {
   text-align: center;
   padding: var(--sp-2);
   color: var(--muted);
   font-size: var(--fs-1);
+  position: sticky;
+  bottom: 0;
 }
 
 /* ── Picker 오버레이 ── */
@@ -329,7 +554,6 @@
   gap: var(--sp-3);
 }
 
-/* 헤더: 제목 + 닫기 버튼 */
 .picker-header {
   display: flex;
   align-items: center;
@@ -348,12 +572,10 @@
   min-height: 22px;
 }
 
-/* 필터 — div.field 래퍼 + 돋보기 + input */
 .picker-filter {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
-  /* .field 의 padding 을 상속; :focus-within 으로 테두리 색 전환 */
 }
 
 .picker-filter.field:focus-within {
@@ -376,11 +598,9 @@
   font: inherit;
 }
 
-/* All / Focus 세그먼트 컨트롤 */
 .picker-quick {
   display: flex;
   gap: 2px;
-  /* surface 배경 위에 surface-2 활성 버튼이 더 밝게 떠 보이도록 */
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--r-1);
@@ -410,20 +630,17 @@
   background: color-mix(in oklch, var(--surface-2) 70%, transparent);
 }
 
-/* 현재 활성 선택 (aria-pressed="true") — surface-2 로 raised 느낌 */
 .picker-quick-active {
   color: var(--fg);
   background: var(--surface-2);
   box-shadow: 0 1px 2px oklch(0.1 0.01 160 / 0.3);
 }
 
-/* 키보드 커서가 이 버튼에 있을 때 1px inset accent 아웃라인 */
 .picker-quick-cursor {
   outline: 1px solid var(--accent);
   outline-offset: -1px;
 }
 
-/* 목록 — 최대 60vh 스크롤 */
 .picker-list {
   overflow-y: auto;
   max-height: 60vh;
@@ -431,7 +648,6 @@
   flex-direction: column;
 }
 
-/* Local / Remote 그룹 헤더 */
 .picker-group-header {
   color: var(--faint);
   font-size: var(--fs-1);
@@ -445,8 +661,6 @@
   font-size: var(--fs-1);
   padding: var(--sp-1) var(--sp-2);
 }
-
-/* ── Picker 행 ── */
 
 .picker-row {
   display: flex;
@@ -464,14 +678,12 @@
   background: var(--surface);
 }
 
-/* 키보드 커서 행: surface-2 배경 + 1px inset accent 아웃라인 */
 .picker-row-selected {
   background: var(--surface-2);
   outline: 1px solid var(--accent);
   outline-offset: -1px;
 }
 
-/* 14×14 그린 체크박스 */
 .picker-checkbox {
   display: inline-block;
   width: 14px;
@@ -489,7 +701,6 @@
   border-color: var(--fg);
 }
 
-/* 체크 마크: 오른쪽+아래 테두리로 L 그린 뒤 45° 회전 */
 .picker-checkbox[data-checked="true"]::after {
   content: "";
   position: absolute;
@@ -507,8 +718,6 @@
   text-overflow: ellipsis;
   color: var(--fg);
 }
-
-/* ── Picker 푸터 ── */
 
 .picker-footer {
   border-top: 1px solid var(--border);
@@ -542,26 +751,26 @@
 }
 
 /* ── 반응형: 뷰포트 900px 미만 ── */
-/* 그래프·Changes 가 화면 전체를 채우므로 뷰포트 쿼리가 맞다 */
-@media (max-width: 900px) {
-  /* 검색 입력: 고정 폭 대신 나머지 채움 */
-  .app-search-input {
-    width: auto;
-    flex: 1;
-  }
 
+@media (max-width: 900px) {
   /* 선택 레이블: 헤더가 좁아지면 숨긴다 */
   .app-header-sel {
     display: none;
   }
 }
 
-/* ── 그래프 패인 컨테이너 쿼리: 좁을 때 보조 컬럼 숨김 ── */
-/* 그래프 패인이 휴대폰 폭만큼 좁으면 author · date 를 숨겨 subject 공간을 확보한다.
-   넓은 화면에서 changes 를 연 38% 패인(1280px 기준 약 486px)은 그대로 둔다 */
+/* ── container query: 좁은 그래프 패인 ── */
+/* ref 열·author 열을 숨기고 inline chips 를 활성화한다 */
+
 @container (max-width: 440px) {
-  .gl-author,
-  .gl-date {
+  .gl-ref-col,
+  .gl-col-ref-header,
+  .gl-author-col,
+  .gl-col-author-header {
     display: none;
+  }
+
+  .gl-inline-chips {
+    display: flex;
   }
 }

@@ -94,6 +94,13 @@ export interface ChangesViewProps {
   readonly onCycleAppearance: () => void
   // CLI --target <id> 가 URL 에 심어 놓은 초기 review target ID
   readonly urlTargetId?: string
+  // diff 모드에서 Esc/뒤로 버튼 → detail 모드로 돌아간다. 없으면 onClose 를 호출한다
+  readonly onBack?: () => void
+  // detail 패널에서 고른 파일 — diff 모드 첫 로드 때 이 파일을 우선 선택한다
+  readonly initialFileId?: string
+  // App 이 소유하는 작업 트리 commit 초안 — detail ↔ diff 모드 전환에서 유지된다
+  readonly commitMsg: () => string
+  readonly onCommitMsgChange: (msg: string) => void
 }
 
 interface PatchState {
@@ -158,7 +165,6 @@ export function ChangesView(props: ChangesViewProps) {
       urlTargetApplied = true
     },
   )
-  const [commitMsg, setCommitMsg] = createSignal("")
   const [confirm, setConfirm] = createSignal<Confirm | null>(null)
   const [filesMode, setFilesMode] = createSignal<FilesMode>("tree")
   const [collapsed, setCollapsed] = createSignal<ReadonlyMap<string, ReadonlySet<string>>>(
@@ -276,9 +282,12 @@ export function ChangesView(props: ChangesViewProps) {
     setSnap(result.data)
     // Solid 2 의 setter 는 flush 전까지 memo 에 반영되지 않으므로 받은 데이터로 바로 순서를 만든다
     const list = displayOrder(result.data.files)
-    // 같은 파일이 group 을 옮겨도(stage 후 등) 따라간다
+    // group 이동(stage 후 등)에도 path 로 따라간다. initialFileId 는 prev 가 전혀 없을 때만 쓴다
     const keep =
-      list.find((f) => f.id === prev?.id) ?? list.find((f) => f.path === prev?.path) ?? list[0]
+      list.find((f) => f.id === prev?.id) ??
+      list.find((f) => f.path === prev?.path) ??
+      list.find((f) => !!props.initialFileId && f.id === props.initialFileId) ??
+      list[0]
     setSelectedId(keep?.id ?? null)
   }
 
@@ -412,9 +421,9 @@ export function ChangesView(props: ChangesViewProps) {
   const stagedCount = () => files().filter((f) => f.group === "staged").length
 
   async function doCommit() {
-    if (!commitMsg().trim() || stagedCount() === 0) return
-    if (await act("Commit", () => commitIndex(props.root, commitMsg()))) {
-      setCommitMsg("")
+    if (!props.commitMsg().trim() || stagedCount() === 0) return
+    if (await act("Commit", () => commitIndex(props.root, props.commitMsg()))) {
+      props.onCommitMsgChange("")
       props.toast("Committed")
     }
   }
@@ -657,7 +666,8 @@ export function ChangesView(props: ChangesViewProps) {
           setQuery("")
           setSearchOpen(false)
         } else if (sel()) setSel(null)
-        else props.onClose()
+        // diff 모드에서 Esc → detail 로 돌아간다. onBack 없으면 기존대로 닫는다
+        else (props.onBack ?? props.onClose)()
         break
       default:
         return
@@ -714,8 +724,8 @@ export function ChangesView(props: ChangesViewProps) {
             <textarea
               class="field"
               placeholder={`Commit message (${stagedCount()} staged) — ⌘/Ctrl+Enter`}
-              value={commitMsg()}
-              onInput={(e) => setCommitMsg(e.currentTarget.value)}
+              value={props.commitMsg()}
+              onInput={(e) => props.onCommitMsgChange(e.currentTarget.value)}
               onKeyDown={(e) => {
                 e.stopPropagation()
                 if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) {
@@ -727,7 +737,7 @@ export function ChangesView(props: ChangesViewProps) {
             <button
               type="button"
               class="btn"
-              disabled={busy() || stagedCount() === 0 || !commitMsg().trim()}
+              disabled={busy() || stagedCount() === 0 || !props.commitMsg().trim()}
               onClick={() => void doCommit()}
             >
               Commit {stagedCount()} file{stagedCount() === 1 ? "" : "s"}
@@ -831,6 +841,13 @@ export function ChangesView(props: ChangesViewProps) {
             </span>
           </Show>
           <span class="grow" />
+          <Show when={props.onBack}>
+            {(onBack) => (
+              <button type="button" class="btn" onClick={onBack()} title="Esc — detail 로 돌아가기">
+                ← 세부 정보
+              </button>
+            )}
+          </Show>
           <button
             type="button"
             class="btn"

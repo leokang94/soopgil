@@ -8,6 +8,10 @@ soopgil starts a localhost server bound to your git repository and opens the UI 
 
 Branch selection is per worktree in `.git-graph/selection.json` and is fully compatible with gg.
 
+The graph is laid out like GitKraken: a branch/tag column joined to each commit, then the graph, message, author, date and SHA. Selecting a commit opens its details (author, committer, parents, body, files) on the right. Selecting a file widens that panel into the diff; `Esc` goes back.
+
+Commit nodes show the author's avatar. The browser loads it from GitHub for `users.noreply.github.com` addresses and from Gravatar for other addresses. Gravatar receives a hash of the email, not the email itself. When an image cannot load, for example offline, the node shows the author's initial.
+
 ## Install
 
 ```bash

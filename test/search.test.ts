@@ -17,6 +17,7 @@ function makeCommit(overrides: Partial<CommitRow> = {}): CommitRow {
     shortHash: "abc1234",
     parents: [],
     author: "홍길동",
+    authorEmail: "hong@example.com",
     authorDate: 1700000000,
     commitDate: 1700000000,
     subject: "feat: 새 기능 추가",

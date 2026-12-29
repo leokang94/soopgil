@@ -209,3 +209,24 @@ describe("snapshot: limit 파라미터", () => {
     expect(snap.hasMore).toBe(true)
   })
 })
+
+describe("snapshot: authorEmail 필드", () => {
+  let dir: string
+
+  beforeEach(async () => {
+    dir = await makeRepo()
+    await commit(dir, "email test commit")
+  })
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true })
+  })
+
+  it("커밋 행에 authorEmail 이 포함된다", async () => {
+    const snap = await runSnapshot(SnapshotService.use((s) => s.getSnapshot(dir, {}, 0)))
+    const row = snap.commits[0]
+    expect(row).toBeDefined()
+    // makeRepo 에서 user.email 을 test@test.com 으로 설정했다
+    expect(row?.authorEmail).toBe("test@test.com")
+  })
+})

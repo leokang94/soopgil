@@ -40,7 +40,12 @@
   },
   "overrides": [
     {
-      "includes": ["src/client/changes/**"],
+      "includes": [
+        "src/client/changes/**",
+        "src/client/commit-detail.tsx",
+        "src/client/app-shell.tsx",
+        "src/client/graph-list.tsx"
+      ],
       "linter": {
         "rules": {
           "a11y": {

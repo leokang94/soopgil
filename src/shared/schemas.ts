@@ -44,6 +44,8 @@ export const CommitRowSchema = Schema.Struct({
   shortHash: Schema.String,
   parents: Schema.Array(Schema.String),
   author: Schema.String,
+  authorEmail: Schema.String,
+  authorAvatar: Schema.optionalKey(Schema.String),
   authorDate: Schema.Number,
   commitDate: Schema.Number,
   subject: Schema.String,
@@ -68,6 +70,25 @@ export const RepoSnapshotSchema = Schema.Struct({
   hasMore: Schema.Boolean,
 })
 export type RepoSnapshot = typeof RepoSnapshotSchema.Type
+
+// ── コミット詳細 ─────────────────────────────────────────────────────────────
+
+export const CommitDetailSchema = Schema.Struct({
+  hash: Schema.String,
+  shortHash: Schema.String,
+  parents: Schema.Array(Schema.String),
+  author: Schema.String,
+  authorEmail: Schema.String,
+  authorAvatar: Schema.optionalKey(Schema.String),
+  authorDate: Schema.Number,
+  committer: Schema.String,
+  committerEmail: Schema.String,
+  commitDate: Schema.Number,
+  subject: Schema.String,
+  body: Schema.String,
+  refs: Schema.Array(RefSchema),
+})
+export type CommitDetail = typeof CommitDetailSchema.Type
 
 // ── Review ────────────────────────────────────────────────────────────────────
 

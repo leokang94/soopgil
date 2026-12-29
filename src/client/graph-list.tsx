@@ -1,7 +1,7 @@
 // 가상화된 그래프 목록 — 5000+ 행에서도 부드럽게 렌더링
-// 각 행은 SVG(레인 그래프) + 커밋 정보(ref 칩, 제목, 작성자, 날짜)로 구성
+// 열 구성: ref 칩 열 | 레인 그래프 열 | 커밋 메시지 | 작성자 | 날짜 | SHA
+// node: avatar circle(일반), 작은 circle(머지), 점선 circle(작업트리)
 
-import type { Accessor } from "solid-js"
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import {
   type Cell,
@@ -13,43 +13,102 @@ import {
   SYM_MASK,
   UP,
 } from "../shared/graph.ts"
-import type { CommitRow, Ref } from "../shared/schemas.ts"
+import type { CommitRow } from "../shared/schemas.ts"
 import { UNCOMMITTED } from "../shared/schemas.ts"
+import { Avatar } from "./avatar.tsx"
 import { laneColor } from "./colors.ts"
+import { RefChips } from "./ref-chips.tsx"
 import "./app.css"
 
-// px, 그래프 행 높이 (DESIGN.md 기준 28px). 터치(굵은 포인터)에서는 타깃 최소 36px 로 올린다 —
-// CSS min-height 는 inline height 에 지므로 JS 에서 정한다. 행 배치와 SVG 좌표가 모두 이 값을 쓴다.
-// 포인터 종류는 세션 중 고정이므로 모듈 초기화 시 한 번만 확인한다.
+// 행 높이: 터치 기기에서는 36px, 그 외 28px (DESIGN 기준)
 const ROW_H = window.matchMedia("(pointer: coarse)").matches ? 36 : 28
-const LANE_W = 16 // px, 레인 너비
 const OVERSCAN = 8 // 가시 범위 외 미리 렌더링할 행 수
 
-// ── SVG 헬퍼 ──────────────────────────────────────────────────────────────────
-// 한 화면 행 = gg 의 commit 행(위 절반) + connector 행(아래 절반).
-// node 를 행 가운데(NODE_Y)에 두어 텍스트 baseline 과 맞추고, connector 곡선이 node 에서 출발하게 한다.
-
 const NODE_Y = ROW_H / 2
-const MID_Y = (ROW_H * 3) / 4 // connector 행의 가로선 높이
-const STROKE = 2 // px; number 로 style 에 직접 쓴다
+const MID_Y = (ROW_H * 3) / 4
+const STROKE = 2
+// avatar 지름 — 28px 행 기준 약 18px. 행 높이가 36px 면 비례 확대한다
+const AVATAR_D = ROW_H === 36 ? 22 : 18
+const AVATAR_R = AVATAR_D / 2
+// lane 폭은 avatar 지름에 양옆 3px 여유를 더한다 — 이보다 좁으면 이웃 lane 의 avatar·선과 겹치고 첫 lane 이 열 밖으로 잘린다
+const LANE_W = AVATAR_D + 6
+const MERGE_R = 4 // 머지 커밋 작은 circle 반지름
 
-// 블레이즈 치수
-const BLZ_W = 5 // 너비 px
-const BLZ_H = 11 // 단일 블레이즈 높이 px
-const BLZ_RX = 1.5 // 모서리 반지름
+// ── localStorage 컬럼 폭 ─────────────────────────────────────────────────────
+// { ref: px, graph: px } — graph 는 최소 폭(실제는 max(graphMin, laneCount×LANE_W))
+
+const COLS_KEY = "soopgil.graphCols"
+const DEFAULT_REF_W = 180
+const DEFAULT_GRAPH_MIN_W = 48
+
+function loadCols(): { ref: number; graphMin: number } {
+  try {
+    const s = localStorage.getItem(COLS_KEY)
+    if (s) {
+      const p = JSON.parse(s) as unknown
+      if (p && typeof p === "object") {
+        const o = p as Record<string, unknown>
+        const ref = typeof o.ref === "number" ? o.ref : DEFAULT_REF_W
+        const graphMin = typeof o.graph === "number" ? o.graph : DEFAULT_GRAPH_MIN_W
+        return { ref, graphMin }
+      }
+    }
+  } catch {}
+  return { ref: DEFAULT_REF_W, graphMin: DEFAULT_GRAPH_MIN_W }
+}
+
+function saveCols(ref: number, graphMin: number) {
+  try {
+    localStorage.setItem(COLS_KEY, JSON.stringify({ ref, graph: graphMin }))
+  } catch {}
+}
+
+// ── 날짜 포맷 ─────────────────────────────────────────────────────────────────
+// 'Dec 28' (올해), 'Dec 28, 2024' (다른 연도), title 에 절대시각(UTC)
+
+const MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const
+
+function shortDate(unix: number): { text: string; title: string } {
+  if (unix === Number.MAX_SAFE_INTEGER) return { text: "", title: "" }
+  const d = new Date(unix * 1000)
+  const mon = MONTHS[d.getMonth()]!
+  const day = d.getDate()
+  const year = d.getFullYear()
+  const isCurrentYear = year === new Date().getFullYear()
+  const text = isCurrentYear ? `${mon} ${day}` : `${mon} ${day}, ${year}`
+  const title = `${d.toISOString().replace("T", " ").slice(0, -1)} UTC`
+  return { text, title }
+}
+
+// ── SVG 렌더링 ────────────────────────────────────────────────────────────────
+// commit 행(상단 절반): 세로 passthrough │, node circle, stub 위
+// connector 행(하단 절반): 곡선 베지어 경로
 
 function CommitCells(props: {
   cells: readonly Cell[]
   prev: readonly Cell[] | undefined
-  // 작업 트리는 아직 commit 이 아니므로 속이 빈 node 로 구분한다
-  hollow: boolean
+  hollow: boolean // 작업 트리 행 → 점선 circle
 }) {
   return (
     <>
       {props.cells.map((cell, i) => {
         const cx = i * LANE_W + LANE_W / 2
         const color = laneColor(cell.color)
-        // 세로 연결선: style 로 stroke 지정 (var() 는 presentation attribute 에서 해석 불가)
+
+        // 세로 passthrough 선
         if (cell.sym === "│")
           return (
             <line
@@ -61,89 +120,77 @@ function CommitCells(props: {
               stroke-width={STROKE}
             />
           )
+
         if (cell.sym !== "●" && cell.sym !== "◆") return null
 
-        // 이전 행 connector 가 이 열로 내려올 때만 node 위쪽 stub 을 그린다
+        // 이전 connector 에서 내려오는 stub — node circle 위쪽까지만
         const above = props.prev?.[i]
-        const stub =
-          above && SYM_MASK[above.sym] & DOWN ? (
-            <line
-              x1={cx}
-              y1={0}
-              x2={cx}
-              y2={NODE_Y}
-              style={{ stroke: laneColor(above.vColor ?? above.color) }}
-              stroke-width={STROKE}
-            />
-          ) : null
+        const hasStubAbove = above !== undefined && (SYM_MASK[above.sym] & DOWN) !== 0
+        const stubColor = hasStubAbove ? laneColor(above.vColor ?? above.color) : color
 
-        // ● 일반 커밋: 세로 직사각형 블레이즈
-        // ◆ 머지: 위아래 각 BLZ_W×BLZ_W 블레이즈를 2px 간격으로 쌓아 junction 표현
-        const bx = cx - BLZ_W / 2
-        const node =
-          cell.sym === "◆" ? (
-            (() => {
-              const half = BLZ_W
-              const gap = 2
-              return (
-                <>
-                  <rect
-                    x={bx}
-                    y={NODE_Y - half - gap / 2}
-                    width={BLZ_W}
-                    height={half}
-                    rx={BLZ_RX}
-                    style={{ fill: color }}
-                  />
-                  <rect
-                    x={bx}
-                    y={NODE_Y + gap / 2}
-                    width={BLZ_W}
-                    height={half}
-                    rx={BLZ_RX}
-                    style={{ fill: color }}
-                  />
-                </>
-              )
-            })()
-          ) : props.hollow ? (
-            // 작업 트리 — 점선 아웃라인 블레이즈
-            <rect
-              x={bx}
-              y={NODE_Y - BLZ_H / 2}
-              width={BLZ_W}
-              height={BLZ_H}
-              rx={BLZ_RX}
-              style={{ stroke: color }}
-              fill="none"
-              stroke-width={STROKE}
-              stroke-dasharray="2 1.5"
-            />
-          ) : (
-            <rect
-              x={bx}
-              y={NODE_Y - BLZ_H / 2}
-              width={BLZ_W}
-              height={BLZ_H}
-              rx={BLZ_RX}
-              style={{ fill: color }}
-            />
+        if (props.hollow) {
+          // 작업 트리: 점선 빈 circle
+          return (
+            <>
+              {hasStubAbove && (
+                <line
+                  x1={cx}
+                  y1={0}
+                  x2={cx}
+                  y2={NODE_Y - AVATAR_R + 1}
+                  style={{ stroke: stubColor }}
+                  stroke-width={STROKE}
+                />
+              )}
+              <circle
+                cx={cx}
+                cy={NODE_Y}
+                r={AVATAR_R - 1}
+                fill="none"
+                style={{ stroke: color }}
+                stroke-width={STROKE}
+                stroke-dasharray="3 2"
+              />
+            </>
           )
+        }
 
-        return (
-          <>
-            {stub}
-            {node}
-          </>
-        )
+        if (cell.sym === "◆") {
+          // 머지 커밋: 작은 채운 circle (r≈4)
+          return (
+            <>
+              {hasStubAbove && (
+                <line
+                  x1={cx}
+                  y1={0}
+                  x2={cx}
+                  y2={NODE_Y - MERGE_R - 1}
+                  style={{ stroke: stubColor }}
+                  stroke-width={STROKE}
+                />
+              )}
+              <circle cx={cx} cy={NODE_Y} r={MERGE_R} style={{ fill: color }} />
+            </>
+          )
+        }
+
+        // 일반 커밋 ●: Avatar HTML 이 node 를 그리므로 stub 만 그린다
+        return hasStubAbove ? (
+          <line
+            x1={cx}
+            y1={0}
+            x2={cx}
+            y2={NODE_Y - AVATAR_R + 1}
+            style={{ stroke: stubColor }}
+            stroke-width={STROKE}
+          />
+        ) : null
       })}
     </>
   )
 }
 
-// connector 셀을 연결 방향(mask)으로 그린다 — 관통 세로선(vColor)과 곡선·가로선(color)을 따로 칠해
-// overlay 로 합쳐진 ├ ┤ ┼ 에서도 두 lane 색이 모두 보이게 한다.
-// 곡선은 행 가운데(node 높이)에서 출발해 MID_Y 의 가로선과 만난다.
+// connector 행 — 베지어 곡선으로 부드럽게 꺾임
 function connectorStrokes(cell: Cell, i: number): { d: string; color: number }[] {
   const mask = SYM_MASK[cell.sym]
   const cx = i * LANE_W + LANE_W / 2
@@ -160,7 +207,6 @@ function connectorStrokes(cell: Cell, i: number): { d: string; color: number }[]
     strokes.push({ d: `M${cx},${NODE_Y} V${ROW_H}`, color: cell.vColor ?? cell.color })
   if (left && right) {
     side(`M${lx},${MID_Y} H${rx}`)
-    // ┬ ┴: 가로선에 한쪽 세로 stub 만 붙는다
     if (up !== down) side(up ? `M${cx},${NODE_Y} V${MID_Y}` : `M${cx},${MID_Y} V${ROW_H}`)
   } else if (up && down) {
     if (left) side(`M${lx},${MID_Y} H${cx}`)
@@ -180,7 +226,6 @@ function ConnectorCells(props: { cells: readonly Cell[] }) {
     <>
       {props.cells.flatMap((cell, i) =>
         connectorStrokes(cell, i).map((s) => (
-          // fill·stroke 를 style 로 지정 — SVG presentation attribute 는 var() 해석 불가
           <path d={s.d} fill="none" style={{ stroke: laneColor(s.color) }} stroke-width={STROKE} />
         )),
       )}
@@ -188,15 +233,33 @@ function ConnectorCells(props: { cells: readonly Cell[] }) {
   )
 }
 
-function RowSvg(props: { row: GraphRow; prev: GraphRow | undefined; graphWidth: number }) {
+function RowSvg(props: {
+  row: GraphRow
+  prev: GraphRow | undefined
+  graphWidth: number
+  hasRefs: boolean // ref 가 있으면 ref 열 → node 1px 연결선을 그린다
+}) {
+  const svgW = () => Math.max(props.graphWidth, 1) * LANE_W
+
   return (
     <svg
       aria-hidden="true"
-      width={Math.max(props.graphWidth, 1) * LANE_W}
+      width={svgW()}
       height={ROW_H}
-      style={{ display: "block", flex: "none" }}
+      style={{ display: "block", width: "100%", height: `${ROW_H}px` }}
     >
       <ConnectorCells cells={props.row.connector} />
+      {/* ref-to-node 연결선: node circle 뒤에 그려 node 가 선 끝을 덮는다 */}
+      {props.hasRefs && (
+        <line
+          x1={0}
+          y1={NODE_Y}
+          x2={props.row.col * LANE_W + LANE_W / 2}
+          y2={NODE_Y}
+          style={{ stroke: laneColor(props.row.color) }}
+          stroke-width={1}
+        />
+      )}
       <CommitCells
         cells={props.row.commit}
         prev={props.prev?.connector}
@@ -206,104 +269,105 @@ function RowSvg(props: { row: GraphRow; prev: GraphRow | undefined; graphWidth: 
   )
 }
 
-// ── 상대 날짜 ─────────────────────────────────────────────────────────────────
+// ── 행 콘텐츠 (subject · author · date · SHA) ────────────────────────────────
+// ref 열과 graph 열은 호출부가 직접 렌더링한다
 
-function relativeDate(unix: number): string {
-  if (unix === Number.MAX_SAFE_INTEGER) return ""
-  const diff = Date.now() / 1000 - unix
-  if (diff < 60) return "방금"
-  if (diff < 3600) return `${Math.floor(diff / 60)}분 전`
-  if (diff < 86400) return `${Math.floor(diff / 3600)}시간 전`
-  if (diff < 2592000) return `${Math.floor(diff / 86400)}일 전`
-  if (diff < 31536000) return `${Math.floor(diff / 2592000)}개월 전`
-  return `${Math.floor(diff / 31536000)}년 전`
-}
-
-// ── Ref 칩 ──────────────────────────────────────────────────────────────────
-
-function RefChips(props: { refs: readonly Ref[]; commitColor: string }) {
-  return (
-    <For each={props.refs}>
-      {(r: Ref, _idx: Accessor<number>) => {
-        if (r.type === "head") {
-          // HEAD 단독 chip-head — 연결된 브랜치명은 뒤따르는 type=branch ref 가 chip-branch 로 렌더링한다
-          // r.name 은 "HEAD →" 이므로 chip 텍스트로 쓰지 않는다
-          return (
-            <span class="chip chip-head" title="HEAD">
-              HEAD
-            </span>
-          )
-        }
-        if (r.type === "branch") {
-          return (
-            <span
-              class="chip chip-branch"
-              style={{ "--chip": props.commitColor } as Record<string, string>}
-              title={r.name}
-            >
-              {r.name}
-            </span>
-          )
-        }
-        if (r.type === "remote") {
-          return (
-            <span class="chip chip-remote" title={r.name}>
-              {r.name}
-            </span>
-          )
-        }
-        // tag
-        return (
-          <span class="chip chip-tag" title={r.name}>
-            {r.name}
-          </span>
-        )
-      }}
-    </For>
-  )
-}
-
-// ── 행 콘텐츠 ──────────────────────────────────────────────────────────────────
-
-// 호출부가 commit 단위로 keyed 마운트하므로 props.commit 은 이 컴포넌트 수명 동안 바뀌지 않는다
 function RowContent(props: { commit: CommitRow; commitColor: string }) {
   const c = props.commit
+
   if (c.hash === UNCOMMITTED) {
     const u = c.uncommitted
     return (
-      <div class="gl-uncommitted-content">
-        <span class="gl-uncommitted-label">Uncommitted changes</span>
-        <Show when={u}>
-          {(uc) => (
-            <span class="gl-uncommitted-counts">
-              <Show when={uc().staged > 0}>
-                <span class="num gl-staged">+{uc().staged}</span>
-              </Show>
-              <Show when={uc().unstaged > 0}>
-                <span class="num gl-unstaged">~{uc().unstaged}</span>
-              </Show>
-              <Show when={uc().untracked > 0}>
-                <span class="num gl-untracked">?{uc().untracked}</span>
-              </Show>
-              <Show when={uc().conflicts > 0}>
-                <span class="num gl-conflicts">!{uc().conflicts}</span>
-              </Show>
-            </span>
-          )}
-        </Show>
-      </div>
+      <>
+        <div class="gl-subject-col">
+          <span class="gl-uncommitted-label">작업 트리 변경사항</span>
+          <Show when={u}>
+            {(uc) => (
+              <span class="gl-uncommitted-counts">
+                <Show when={uc().staged > 0}>
+                  <span class="num gl-staged">+{uc().staged}</span>
+                </Show>
+                <Show when={uc().unstaged > 0}>
+                  <span class="num gl-unstaged">~{uc().unstaged}</span>
+                </Show>
+                <Show when={uc().untracked > 0}>
+                  <span class="num gl-untracked">?{uc().untracked}</span>
+                </Show>
+                <Show when={uc().conflicts > 0}>
+                  <span class="num gl-conflicts">!{uc().conflicts}</span>
+                </Show>
+              </span>
+            )}
+          </Show>
+        </div>
+        <div class="gl-author-col" />
+        <div class="gl-date-col" />
+        <div class="gl-sha-col" />
+      </>
     )
   }
 
+  const date = shortDate(c.commitDate)
+
   return (
-    <div class="gl-row-content">
-      <RefChips refs={c.refs} commitColor={props.commitColor} />
-      <span class="gl-subject" title={c.subject}>
-        {c.subject}
-      </span>
-      <span class="gl-author">{c.author}</span>
-      <span class="gl-date num">{relativeDate(c.commitDate)}</span>
-      <span class="gl-hash mono">{c.shortHash}</span>
+    <>
+      <div class="gl-subject-col">
+        {/* 좁은 화면에서만 표시 — wide 에서는 ref 열이 담당 */}
+        <RefChips class="gl-inline-chips" refs={c.refs} color={props.commitColor} />
+        <span class="gl-subject" title={c.subject}>
+          {c.subject}
+        </span>
+      </div>
+      <div class="gl-author-col">
+        <span class="gl-author">{c.author}</span>
+      </div>
+      <div class="gl-date-col">
+        <span class="gl-date num" title={date.title}>
+          {date.text}
+        </span>
+      </div>
+      <div class="gl-sha-col">
+        <span class="gl-hash mono">{c.shortHash}</span>
+      </div>
+    </>
+  )
+}
+
+// ── 컬럼 헤더 ─────────────────────────────────────────────────────────────────
+
+function ColHeader(props: {
+  ref: (el: HTMLDivElement) => void
+  onDragRef: (e: MouseEvent) => void
+  onDragGraph: (e: MouseEvent) => void
+  onKeyRef: (e: KeyboardEvent) => void
+  onKeyGraph: (e: KeyboardEvent) => void
+}) {
+  return (
+    <div ref={props.ref} class="gl-col-header">
+      <div class="gl-col-ref-header">
+        브랜치 / 태그
+        <button
+          type="button"
+          class="gl-drag-handle"
+          aria-label="ref 열 너비 조절"
+          onMouseDown={props.onDragRef}
+          onKeyDown={props.onKeyRef}
+        />
+      </div>
+      <div class="gl-col-graph-header">
+        그래프
+        <button
+          type="button"
+          class="gl-drag-handle"
+          aria-label="graph 열 너비 조절"
+          onMouseDown={props.onDragGraph}
+          onKeyDown={props.onKeyGraph}
+        />
+      </div>
+      <div class="gl-col-subject-header">커밋 메시지</div>
+      <div class="gl-col-author-header">작성자</div>
+      <div class="gl-col-date-header">날짜</div>
+      <div class="gl-col-sha-header">SHA</div>
     </div>
   )
 }
@@ -324,12 +388,19 @@ export interface GraphListProps {
 
 export function GraphList(props: GraphListProps) {
   let containerRef!: HTMLDivElement
+  let headerRef!: HTMLDivElement
   const [scrollTop, setScrollTop] = createSignal(0)
   const [containerH, setContainerH] = createSignal(600)
-  // 목록이 포커스를 가질 때 cursor 행에 accent 아웃라인 표시
   const [hasFocus, setHasFocus] = createSignal(false)
 
-  // Solid 2에 onMount가 없으므로 의존성 없는 createEffect로 마운트 시 초기화
+  // 컬럼 폭 — localStorage 에서 복원
+  const initCols = loadCols()
+  const [refColW, setRefColW] = createSignal(initCols.ref)
+  const [graphColMinW, setGraphColMinW] = createSignal(initCols.graphMin)
+
+  // 실제 graph 열 너비: 최소 설정값과 현재 lane 수 중 큰 값
+  const graphColW = createMemo(() => Math.max(graphColMinW(), props.graph.width * LANE_W))
+
   createEffect(
     () => null,
     () => {
@@ -341,12 +412,10 @@ export function GraphList(props: GraphListProps) {
   )
 
   const totalH = () => props.graph.rows.length * ROW_H
-
   const startIdx = () => Math.max(0, Math.floor(scrollTop() / ROW_H) - OVERSCAN)
   const endIdx = () =>
     Math.min(props.graph.rows.length, Math.ceil((scrollTop() + containerH()) / ROW_H) + OVERSCAN)
 
-  // 가시 범위 index 목록 — 원시값으로 keying 해야 스크롤 시 겹치는 행의 DOM 이 재사용된다
   const visibleIdx = createMemo(() => {
     const result: number[] = []
     for (let i = startIdx(); i < endIdx(); i++) result.push(i)
@@ -376,26 +445,83 @@ export function GraphList(props: GraphListProps) {
   function handleScroll(e: Event) {
     const el = e.currentTarget as HTMLDivElement
     setScrollTop(el.scrollTop)
+    // 헤더와 행의 가로 스크롤 위치를 맞춘다
+    headerRef.scrollLeft = el.scrollLeft
     const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < ROW_H * 15
     if (nearBottom && !props.loadingMore && props.hasMore) props.onScrollNearBottom()
   }
 
-  return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: 스크롤+포커스 이벤트만 쓰는 가상화 컨테이너
+  // ── 헤더 드래그 핸들러 ─────────────────────────────────────────────────────
+  // ref 열 오른쪽 경계 드래그 → refColW
+  function onDragRef(e: MouseEvent) {
+    e.preventDefault()
+    const startX = e.clientX
+    const startW = refColW()
+    const onMove = (me: MouseEvent) => {
+      setRefColW(Math.max(60, startW + me.clientX - startX))
+    }
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove)
+      window.removeEventListener("mouseup", onUp)
+      saveCols(refColW(), graphColMinW())
+    }
+    window.addEventListener("mousemove", onMove)
+    window.addEventListener("mouseup", onUp)
+  }
+
+  // graph 열 오른쪽 경계 드래그 → graphColMinW
+  function onDragGraph(e: MouseEvent) {
+    e.preventDefault()
+    const startX = e.clientX
+    const startW = graphColW()
+    const onMove = (me: MouseEvent) => {
+      setGraphColMinW(Math.max(32, startW + me.clientX - startX))
+    }
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove)
+      window.removeEventListener("mouseup", onUp)
+      saveCols(refColW(), graphColMinW())
+    }
+    window.addEventListener("mousemove", onMove)
+    window.addEventListener("mouseup", onUp)
+  }
+
+  // 방향키로 열 너비 조절 (Shift 로 5× 스텝)
+  function onKeyRef(e: KeyboardEvent) {
+    const step = e.shiftKey ? 20 : 4
+    if (e.key === "ArrowLeft") {
+      e.preventDefault()
+      setRefColW((w) => Math.max(60, w - step))
+      saveCols(refColW(), graphColMinW())
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault()
+      setRefColW((w) => Math.max(60, w + step))
+      saveCols(refColW(), graphColMinW())
+    }
+  }
+
+  function onKeyGraph(e: KeyboardEvent) {
+    const step = e.shiftKey ? 20 : 4
+    if (e.key === "ArrowLeft") {
+      e.preventDefault()
+      setGraphColMinW((w) => Math.max(32, w - step))
+      saveCols(refColW(), graphColMinW())
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault()
+      setGraphColMinW((w) => Math.max(32, w + step))
+      saveCols(refColW(), graphColMinW())
+    }
+  }
+
+  const scrollEl = (
     <div
       ref={containerRef}
-      class={hasFocus() ? "gl-focused" : undefined}
-      style={{
-        position: "relative",
-        height: "100%",
-        "overflow-y": "scroll",
-        "overflow-x": "auto",
-      }}
-      // biome-ignore lint/a11y/noNoninteractiveTabindex: 그래프 목록은 키보드로 이동하므로 tabindex 필요
+      class={hasFocus() ? "gl-scroll gl-focused" : "gl-scroll"}
       tabindex={0}
       onFocus={() => setHasFocus(true)}
       onBlur={() => setHasFocus(false)}
       onScroll={handleScroll}
+      style={{ position: "relative", flex: "1", "overflow-y": "scroll", "overflow-x": "auto" }}
     >
       <div style={{ height: `${totalH()}px`, position: "relative" }}>
         <For each={visibleIdx()}>
@@ -411,16 +537,11 @@ export function GraphList(props: GraphListProps) {
               return r ? props.searchMatchSet.has(r.hash) : false
             }
             const isCurrent = () => props.currentMatchHash === row()?.hash
-
-            // 커밋 노드의 레인 색 — ref chip 의 --chip 값으로 쓴다
-            const commitColor = () => {
+            const commitColor = () => laneColor(row()?.color ?? -1)
+            const isRegular = () => {
               const r = row()
-              if (!r) return "var(--fg)"
-              const node = r.commit.find((c) => c.sym === "●" || c.sym === "◆")
-              return node ? laneColor(node.color) : "var(--fg)"
+              return r && r.hash !== UNCOMMITTED && r.commit[r.col]?.sym === "●"
             }
-
-            // 행 배경 우선순위: current > selected > match > transparent
             const rowClass = () => {
               if (isCurrent()) return "gl-row gl-row-current"
               if (isSelected()) return "gl-row gl-row-selected"
@@ -429,29 +550,62 @@ export function GraphList(props: GraphListProps) {
             }
 
             return (
-              // biome-ignore lint/a11y/useKeyWithClickEvents: 키보드 내비게이션은 App 전역 핸들러에서 처리
-              // biome-ignore lint/a11y/noStaticElementInteractions: 그래프 행은 클릭으로 커밋 선택
               <div
                 class={rowClass()}
-                style={{
-                  top: `${globalIdx * ROW_H}px`,
-                  height: `${ROW_H}px`,
-                }}
+                style={{ top: `${globalIdx * ROW_H}px`, height: `${ROW_H}px` }}
                 onClick={() => {
                   const c = commit()
                   if (c) props.onSelect(c.hash, globalIdx)
                 }}
               >
-                <Show when={row()}>
-                  {(r) => (
-                    <RowSvg
-                      row={r()}
-                      prev={props.graph.rows[globalIdx - 1]}
-                      graphWidth={props.graph.width}
-                    />
-                  )}
-                </Show>
-                {/* 행 DOM 은 index 로 재사용되므로 commit 이 바뀌면 RowContent 를 다시 만든다 (keyed) */}
+                {/* ref 열 — 좁은 container 에서는 CSS 가 숨긴다 */}
+                <div class="gl-ref-col">
+                  <Show when={commit()}>
+                    {(c) => (
+                      <RefChips
+                        class="gl-ref-chips"
+                        refs={c().refs}
+                        color={commitColor()}
+                        max={2}
+                      />
+                    )}
+                  </Show>
+                </div>
+
+                {/* graph 열: SVG lane + avatar/circle overlay */}
+                <div class="gl-graph-col">
+                  <Show when={row()}>
+                    {(r) => (
+                      <>
+                        <RowSvg
+                          row={r()}
+                          prev={props.graph.rows[globalIdx - 1]}
+                          graphWidth={props.graph.width}
+                          hasRefs={(commit()?.refs.length ?? 0) > 0}
+                        />
+                        {/* 일반 커밋에만 avatar overlay — 머지·작업트리는 SVG circle */}
+                        <Show when={isRegular()}>
+                          <div
+                            class="gl-node-avatar"
+                            style={{
+                              left: `${r().col * LANE_W + (LANE_W - AVATAR_D) / 2}px`,
+                              top: `${NODE_Y - AVATAR_R}px`,
+                            }}
+                          >
+                            <Avatar
+                              url={commit()?.authorAvatar}
+                              name={commit()?.author ?? ""}
+                              size={AVATAR_D}
+                              ring={commitColor()}
+                            />
+                          </div>
+                        </Show>
+                      </>
+                    )}
+                  </Show>
+                </div>
+
+                {/* 나머지 열: subject · author · date · sha */}
                 <Show when={commit()} keyed>
                   {(c) => <RowContent commit={c} commitColor={commitColor()} />}
                 </Show>
@@ -460,9 +614,31 @@ export function GraphList(props: GraphListProps) {
           }}
         </For>
       </div>
+
       <Show when={props.loadingMore}>
         <div class="gl-loading-more">Loading…</div>
       </Show>
+    </div>
+  )
+
+  return (
+    <div
+      class="gl-wrapper"
+      style={
+        {
+          "--ref-col-w": `${refColW()}px`,
+          "--graph-col-w": `${graphColW()}px`,
+        } as Record<string, string>
+      }
+    >
+      <ColHeader
+        ref={(el) => (headerRef = el)}
+        onDragRef={onDragRef}
+        onDragGraph={onDragGraph}
+        onKeyRef={onKeyRef}
+        onKeyGraph={onKeyGraph}
+      />
+      {scrollEl}
     </div>
   )
 }

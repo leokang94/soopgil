@@ -13,6 +13,7 @@ import { viewLabel } from "../shared/selection.ts"
 import { fetchSnapshot, putSelection, runFetch, saveSettings } from "./api.ts"
 import { Picker } from "./branch-picker.tsx"
 import { ChangesView } from "./changes/changes-view.tsx"
+import { CommitDetailPanel, TargetDetailPanel } from "./commit-detail.tsx"
 import { GraphList } from "./graph-list.tsx"
 import { SettingsPanel } from "./settings-panel.tsx"
 import { appearance, applyAppearance } from "./theme-state.ts"
@@ -44,9 +45,17 @@ export function App() {
   // CLI 대상으로 열리면 Changes 가 전체 폭을 쓰고 graph 는 버튼으로 연다
   const [showGraph, setShowGraph] = createSignal(fixedTarget === null)
   const [paneOpen, setPaneOpen] = createSignal(fixedTarget !== null)
+  // CLI 고정 대상이면 diff 모드로 시작한다. 그래프에서 고르면 항상 detail 에서 시작한다
+  const [paneMode, setPaneMode] = createSignal<"detail" | "diff">(
+    fixedTarget !== null ? "diff" : "detail",
+  )
+  // detail 패널에서 클릭한 파일 ID — diff 모드가 열릴 때 첫 선택에 쓴다
+  const [paneInitialFileId, setPaneInitialFileId] = createSignal<string | null>(null)
   const [settingsOpen, setSettingsOpen] = createSignal(false)
   // SSE 이벤트마다 올라가는 값 — Changes pane 이 working 대상을 다시 읽는 신호
   const [refreshTick, setRefreshTick] = createSignal(0)
+  // 작업 트리 commit 초안 — TargetDetailPanel 과 ChangesView 가 같은 signal 을 쓴다
+  const [commitMsg, setCommitMsg] = createSignal("")
   const [reviewQueue, setReviewQueue] = createSignal<readonly ReviewComment[]>([])
 
   const [snapshot, setSnapshot] = createSignal<RepoSnapshot | null>(null)
@@ -58,7 +67,6 @@ export function App() {
   let toastTimer: number | undefined
 
   // 검색 상태
-  const [searchOpen, setSearchOpen] = createSignal(false)
   const [searchInput, setSearchInput] = createSignal("")
   const [searchQuery, setSearchQuery] = createSignal("")
   const [searchScope, setSearchScope] = createSignal<SearchScope>("unified")
@@ -254,6 +262,46 @@ export function App() {
   // showGraph 는 건드리지 않으므로 넓게 돌아오면 Expand/Collapse 상태가 그대로 살아난다
   const graphVisible = () => showGraph() && !(isNarrow() && paneOpen())
 
+  // ── pane 모드 조작 ─────────────────────────────────────────────────────────
+
+  // 새 commit/대상을 고르면 항상 detail 에서 시작한다
+  createEffect(
+    () => changesTarget(),
+    (_, prev) => {
+      if (prev === undefined) return
+      setPaneMode("detail")
+      setPaneInitialFileId(null)
+      if (!fixedTarget) setShowGraph(true)
+    },
+  )
+
+  function handlePaneClose() {
+    setShowGraph(true)
+    if (!fixedTarget) setPaneOpen(false)
+  }
+
+  function handleSelectFile(fileId: string) {
+    setPaneInitialFileId(fileId)
+    setPaneMode("diff")
+    setShowGraph(false)
+  }
+
+  function handleSelectHash(hash: string) {
+    const g = graph()
+    if (!g) return
+    const idx = g.rows.findIndex((r) => r.hash === hash)
+    if (idx >= 0) {
+      setCursorIdx(idx)
+      setPaneInitialFileId(null)
+    }
+  }
+
+  function handleBackToDetail() {
+    setPaneMode("detail")
+    setPaneInitialFileId(null)
+    if (!fixedTarget) setShowGraph(true)
+  }
+
   // ── 토스트 ─────────────────────────────────────────────────────────────────
 
   function showToast(msg: string) {
@@ -279,17 +327,9 @@ export function App() {
 
   // ── 검색 ───────────────────────────────────────────────────────────────────
 
-  createEffect(
-    () => searchOpen(),
-    (open) => {
-      if (open && searchInputRef) searchInputRef.focus()
-    },
-  )
-
   function commitSearch() {
     const q = searchInputRef?.value ?? searchInput()
     setSearchQuery(q)
-    setSearchOpen(false)
     if (!q) return
     const g = graph()
     const cm = commitMap()
@@ -312,9 +352,9 @@ export function App() {
 
   function clearSearch() {
     setSearchQuery("")
-    setSearchOpen(false)
     setSearchInput("")
     setSearchMatchIdx(0)
+    searchInputRef?.blur()
   }
 
   function navigateSearch(step: 1 | -1) {
@@ -425,6 +465,7 @@ export function App() {
             case "Enter":
               e.preventDefault()
               commitSearch()
+              searchInputRef?.blur()
               break
             case "Escape":
               e.preventDefault()
@@ -444,8 +485,7 @@ export function App() {
         switch (e.key) {
           case "/":
             e.preventDefault()
-            setSearchOpen(true)
-            setSearchInput("")
+            searchInputRef?.focus()
             break
           case "n":
             if (searchQuery()) {
@@ -470,6 +510,10 @@ export function App() {
             if (searchQuery()) {
               e.preventDefault()
               clearSearch()
+            } else if (paneOpen() && paneMode() === "diff" && !fixedTarget) {
+              // diff 모드에서 Esc → detail 로 돌아간다 (ChangesView 가 포커스를 가진 경우는 거기서 처리)
+              e.preventDefault()
+              handleBackToDetail()
             } else if (paneOpen() && !fixedTarget) {
               e.preventDefault()
               setPaneOpen(false)
@@ -581,41 +625,56 @@ export function App() {
         )}
       </Show>
 
-      {/* 검색 바 */}
-      <Show when={searchOpen() || searchQuery()}>
-        <div class="app-search">
-          <span class="app-search-slash">/</span>
-          <Show when={searchOpen()}>
-            <input
-              ref={searchInputRef}
-              type="text"
-              value={searchInput()}
-              onInput={(e) => setSearchInput(e.currentTarget.value)}
-              placeholder="검색..."
-              class="app-search-input"
-            />
-          </Show>
-          <Show when={!searchOpen() && searchQuery()}>
-            <span class="app-search-query">{searchQuery()}</span>
-          </Show>
-          <span class="app-search-pill">{scopeLabel(searchScope())}</span>
-          <Show when={searchQuery() && searchMatches().length > 0}>
-            <span class="num app-search-count">
-              {searchMatchIdx() + 1}/{searchMatches().length}
-            </span>
-          </Show>
-          <Show when={searchQuery() && searchMatches().length === 0}>
-            <span class="app-search-nomatch">매치 없음</span>
-          </Show>
-        </div>
-      </Show>
+      {/* 검색 바 — 항상 표시 */}
+      <div class="app-search">
+        <svg
+          class="app-search-icon"
+          viewBox="0 0 14 14"
+          width="13"
+          height="13"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          stroke-linecap="round"
+          aria-hidden="true"
+        >
+          <circle cx="5.5" cy="5.5" r="4" />
+          <line x1="9" y1="9" x2="13" y2="13" />
+        </svg>
+        <input
+          ref={searchInputRef}
+          type="text"
+          value={searchInput()}
+          onInput={(e) => setSearchInput(e.currentTarget.value)}
+          placeholder={`커밋 찾기 · ${scopeLabel(searchScope())}`}
+          class="app-search-input"
+        />
+        <Show when={searchQuery() && searchMatches().length > 0}>
+          <span class="num app-search-count">
+            {searchMatchIdx() + 1}/{searchMatches().length}
+          </span>
+        </Show>
+        <Show when={searchQuery() && searchMatches().length === 0}>
+          <span class="app-search-nomatch">매치 없음</span>
+        </Show>
+        <Show when={searchQuery()}>
+          <button
+            type="button"
+            class="btn btn-quiet app-search-clear"
+            onClick={clearSearch}
+            aria-label="검색 지우기"
+          >
+            ✕
+          </button>
+        </Show>
+      </div>
 
-      {/* 본문: 그래프 | Changes */}
+      {/* 본문: 그래프 | detail pane | diff pane */}
       <div class="app-body">
         <Show when={graphVisible()}>
           <div
             class={paneOpen() ? "app-graph-pane app-graph-pane-split" : "app-graph-pane"}
-            style={{ flex: paneOpen() ? "0 0 38%" : "1" }}
+            style={{ flex: "1" }}
           >
             <Show when={!root}>
               <div class="app-state-hint">
@@ -648,26 +707,64 @@ export function App() {
 
         <Show when={paneOpen() && changesTarget()}>
           {(target) => (
-            <div class="cv-wrap">
-              <ChangesView
-                root={root}
-                target={target()}
-                refreshTick={refreshTick()}
-                onClose={() => {
-                  // 펼친 채로 닫으면 빈 화면만 남으므로 graph 를 다시 보여 준다. CLI 대상은 닫지 않는다
-                  setShowGraph(true)
-                  if (!fixedTarget) setPaneOpen(false)
-                }}
-                toast={showToast}
-                queue={reviewQueue()}
-                setQueue={setReviewQueue}
-                expanded={!graphVisible()}
-                onToggleExpand={isNarrow() ? undefined : () => setShowGraph(!showGraph())}
-                onOpenSettings={() => setSettingsOpen(true)}
-                onCycleAppearance={cycleAppearance}
-                urlTargetId={urlTarget ?? undefined}
-              />
-            </div>
+            <Show
+              when={paneMode() === "diff"}
+              fallback={
+                // detail 모드: target 을 한 번만 읽어 kind 로 분기한다
+                <div class="cd-wrap">
+                  {(() => {
+                    const t = target()
+                    if (t.kind === "commit") {
+                      return (
+                        <CommitDetailPanel
+                          root={root}
+                          rev={t.rev}
+                          refreshTick={refreshTick()}
+                          onClose={handlePaneClose}
+                          onSelectFile={handleSelectFile}
+                          onSelectHash={handleSelectHash}
+                          toast={showToast}
+                        />
+                      )
+                    }
+                    return (
+                      <TargetDetailPanel
+                        root={root}
+                        target={t}
+                        refreshTick={refreshTick()}
+                        onClose={handlePaneClose}
+                        onSelectFile={handleSelectFile}
+                        toast={showToast}
+                        commitMsg={commitMsg}
+                        onCommitMsgChange={setCommitMsg}
+                      />
+                    )
+                  })()}
+                </div>
+              }
+            >
+              {/* diff 모드: 기존 ChangesView 가 전체 폭을 쓴다 */}
+              <div class="cv-wrap">
+                <ChangesView
+                  root={root}
+                  target={target()}
+                  refreshTick={refreshTick()}
+                  onClose={handlePaneClose}
+                  onBack={handleBackToDetail}
+                  initialFileId={paneInitialFileId() ?? undefined}
+                  toast={showToast}
+                  queue={reviewQueue()}
+                  setQueue={setReviewQueue}
+                  expanded={true}
+                  onToggleExpand={undefined}
+                  onOpenSettings={() => setSettingsOpen(true)}
+                  onCycleAppearance={cycleAppearance}
+                  urlTargetId={urlTarget ?? undefined}
+                  commitMsg={commitMsg}
+                  onCommitMsgChange={setCommitMsg}
+                />
+              </div>
+            </Show>
           )}
         </Show>
       </div>
