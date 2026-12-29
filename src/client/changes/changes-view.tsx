@@ -98,6 +98,9 @@ export interface ChangesViewProps {
   readonly onBack?: () => void
   // detail 패널에서 고른 파일 — diff 모드 첫 로드 때 이 파일을 우선 선택한다
   readonly initialFileId?: string
+  // App 이 소유하는 작업 트리 commit 초안 — detail ↔ diff 모드 전환에서 유지된다
+  readonly commitMsg: () => string
+  readonly onCommitMsgChange: (msg: string) => void
 }
 
 interface PatchState {
@@ -162,7 +165,6 @@ export function ChangesView(props: ChangesViewProps) {
       urlTargetApplied = true
     },
   )
-  const [commitMsg, setCommitMsg] = createSignal("")
   const [confirm, setConfirm] = createSignal<Confirm | null>(null)
   const [filesMode, setFilesMode] = createSignal<FilesMode>("tree")
   const [collapsed, setCollapsed] = createSignal<ReadonlyMap<string, ReadonlySet<string>>>(
@@ -419,9 +421,9 @@ export function ChangesView(props: ChangesViewProps) {
   const stagedCount = () => files().filter((f) => f.group === "staged").length
 
   async function doCommit() {
-    if (!commitMsg().trim() || stagedCount() === 0) return
-    if (await act("Commit", () => commitIndex(props.root, commitMsg()))) {
-      setCommitMsg("")
+    if (!props.commitMsg().trim() || stagedCount() === 0) return
+    if (await act("Commit", () => commitIndex(props.root, props.commitMsg()))) {
+      props.onCommitMsgChange("")
       props.toast("Committed")
     }
   }
@@ -722,8 +724,8 @@ export function ChangesView(props: ChangesViewProps) {
             <textarea
               class="field"
               placeholder={`Commit message (${stagedCount()} staged) — ⌘/Ctrl+Enter`}
-              value={commitMsg()}
-              onInput={(e) => setCommitMsg(e.currentTarget.value)}
+              value={props.commitMsg()}
+              onInput={(e) => props.onCommitMsgChange(e.currentTarget.value)}
               onKeyDown={(e) => {
                 e.stopPropagation()
                 if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) {
@@ -735,7 +737,7 @@ export function ChangesView(props: ChangesViewProps) {
             <button
               type="button"
               class="btn"
-              disabled={busy() || stagedCount() === 0 || !commitMsg().trim()}
+              disabled={busy() || stagedCount() === 0 || !props.commitMsg().trim()}
               onClick={() => void doCommit()}
             >
               Commit {stagedCount()} file{stagedCount() === 1 ? "" : "s"}

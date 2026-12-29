@@ -3,6 +3,7 @@
 import type { Effect } from "effect"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import type { ChangeFile, ChangeGroup, ChangesTarget } from "../shared/changes.ts"
+import { buildTree, visibleOrder } from "../shared/filetree.ts"
 import type { CommitDetail } from "../shared/schemas.ts"
 import {
   type ApiError,
@@ -71,6 +72,21 @@ function groupFiles(files: readonly ChangeFile[]): FileGroup[] {
   }))
 }
 
+// 파일 표시 순서 — Tree 모드에서 접힌 디렉터리를 건너뛰고 그룹 경계를 넘어 이동한다
+function displayOrder(
+  gs: readonly FileGroup[],
+  mode: FilesMode,
+  collapsedMap: ReadonlyMap<string, ReadonlySet<string>>,
+): ChangeFile[] {
+  if (mode === "flat") return gs.flatMap((g) => g.files)
+  return gs.flatMap((g) => {
+    const byId = new Map(g.files.map((f) => [f.id, f]))
+    return visibleOrder(buildTree(g.files), collapsedMap.get(g.group) ?? new Set<string>())
+      .map((id) => byId.get(id))
+      .filter((f): f is ChangeFile => f !== undefined)
+  })
+}
+
 // ── CommitDetailPanel ─────────────────────────────────────────────────────────
 
 export interface CommitDetailPanelProps {
@@ -99,6 +115,7 @@ export function CommitDetailPanel(props: CommitDetailPanelProps) {
   )
 
   const groups = createMemo<FileGroup[]>(() => groupFiles(files()))
+  const ordered = createMemo(() => displayOrder(groups(), filesMode(), collapsed()))
 
   async function load() {
     setErr(null)
@@ -118,13 +135,15 @@ export function CommitDetailPanel(props: CommitDetailPanelProps) {
     setFiles(changesRes.data.files)
   }
 
-  // rev 가 바뀔 때마다 (새 commit 선택) 다시 읽는다
+  // rev 가 바뀌면 초기화, refreshTick 이 올라가면 조용히 갱신 — 하나의 effect 로 묶어 마운트 시 중복 load 를 막는다
   createEffect(
-    () => props.rev,
-    () => {
-      setDetail(null)
-      setFiles([])
-      setSelectedId(null)
+    () => ({ rev: props.rev, tick: props.refreshTick }),
+    ({ rev }, prev) => {
+      if (!prev || prev.rev !== rev) {
+        setDetail(null)
+        setFiles([])
+        setSelectedId(null)
+      }
       void load()
     },
   )
@@ -135,14 +154,59 @@ export function CommitDetailPanel(props: CommitDetailPanelProps) {
     () => queueMicrotask(() => panelEl?.focus()),
   )
 
+  // 파일이 처음 로드되면 첫 항목을 자동 선택 — 그래프 Enter 진입 시 첫 파일이 강조된 채로 열린다
+  createEffect(
+    () => ordered(),
+    (list) => {
+      if (list.length > 0 && selectedId() === null) setSelectedId(list[0]!.id)
+    },
+  )
+
+  // 선택 변경 시 해당 행을 화면 안으로 스크롤
+  createEffect(
+    () => selectedId(),
+    () => {
+      panelEl?.querySelector<HTMLElement>(".cv-file.active")?.scrollIntoView({ block: "nearest" })
+    },
+  )
+
   function onKeyDown(e: KeyboardEvent) {
-    e.stopPropagation()
     if (e.isComposing) return
     const tag = (e.target as HTMLElement).tagName
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return
-    if (e.key === "Escape") {
-      e.preventDefault()
-      props.onClose()
+    switch (e.key) {
+      case "j":
+      case "ArrowDown": {
+        e.preventDefault()
+        e.stopPropagation()
+        const list = ordered()
+        const idx = list.findIndex((f) => f.id === selectedId())
+        const next = list[Math.max(0, Math.min(list.length - 1, idx + 1))]
+        if (next) setSelectedId(next.id)
+        break
+      }
+      case "k":
+      case "ArrowUp": {
+        e.preventDefault()
+        e.stopPropagation()
+        const list = ordered()
+        const idx = list.findIndex((f) => f.id === selectedId())
+        const next = list[Math.max(0, Math.min(list.length - 1, idx - 1))]
+        if (next) setSelectedId(next.id)
+        break
+      }
+      case "Enter":
+        if (selectedId()) {
+          e.preventDefault()
+          e.stopPropagation()
+          props.onSelectFile(selectedId()!)
+        }
+        break
+      case "Escape":
+        e.preventDefault()
+        e.stopPropagation()
+        props.onClose()
+        break
     }
   }
 
@@ -299,6 +363,9 @@ export interface TargetDetailPanelProps {
   readonly onClose: () => void
   readonly onSelectFile: (fileId: string) => void
   readonly toast: (msg: string) => void
+  // App 이 소유하는 작업 트리 commit 초안 — 모드 전환 후에도 유지된다
+  readonly commitMsg: () => string
+  readonly onCommitMsgChange: (msg: string) => void
 }
 
 export function TargetDetailPanel(props: TargetDetailPanelProps) {
@@ -310,7 +377,6 @@ export function TargetDetailPanel(props: TargetDetailPanelProps) {
   const [files, setFiles] = createSignal<readonly ChangeFile[]>([])
   const [err, setErr] = createSignal<string | null>(null)
   const [busy, setBusy] = createSignal(false)
-  const [commitMsg, setCommitMsg] = createSignal("")
   const [selectedId, setSelectedId] = createSignal<string | null>(null)
   const [filesMode, setFilesMode] = createSignal<FilesMode>("tree")
   const [collapsed, setCollapsed] = createSignal<ReadonlyMap<string, ReadonlySet<string>>>(
@@ -319,6 +385,7 @@ export function TargetDetailPanel(props: TargetDetailPanelProps) {
 
   const groups = createMemo<FileGroup[]>(() => groupFiles(files()))
   const stagedCount = createMemo(() => files().filter((f) => f.group === "staged").length)
+  const ordered = createMemo(() => displayOrder(groups(), filesMode(), collapsed()))
 
   async function load() {
     setErr(null)
@@ -345,14 +412,59 @@ export function TargetDetailPanel(props: TargetDetailPanelProps) {
     () => queueMicrotask(() => panelEl?.focus()),
   )
 
+  // 파일이 처음 로드되면 첫 항목을 자동 선택 — 그래프 Enter 진입 시 첫 파일이 강조된 채로 열린다
+  createEffect(
+    () => ordered(),
+    (list) => {
+      if (list.length > 0 && selectedId() === null) setSelectedId(list[0]!.id)
+    },
+  )
+
+  // 선택 변경 시 해당 행을 화면 안으로 스크롤
+  createEffect(
+    () => selectedId(),
+    () => {
+      panelEl?.querySelector<HTMLElement>(".cv-file.active")?.scrollIntoView({ block: "nearest" })
+    },
+  )
+
   function onKeyDown(e: KeyboardEvent) {
-    e.stopPropagation()
     if (e.isComposing) return
     const tag = (e.target as HTMLElement).tagName
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return
-    if (e.key === "Escape") {
-      e.preventDefault()
-      props.onClose()
+    switch (e.key) {
+      case "j":
+      case "ArrowDown": {
+        e.preventDefault()
+        e.stopPropagation()
+        const list = ordered()
+        const idx = list.findIndex((f) => f.id === selectedId())
+        const next = list[Math.max(0, Math.min(list.length - 1, idx + 1))]
+        if (next) setSelectedId(next.id)
+        break
+      }
+      case "k":
+      case "ArrowUp": {
+        e.preventDefault()
+        e.stopPropagation()
+        const list = ordered()
+        const idx = list.findIndex((f) => f.id === selectedId())
+        const next = list[Math.max(0, Math.min(list.length - 1, idx - 1))]
+        if (next) setSelectedId(next.id)
+        break
+      }
+      case "Enter":
+        if (selectedId()) {
+          e.preventDefault()
+          e.stopPropagation()
+          props.onSelectFile(selectedId()!)
+        }
+        break
+      case "Escape":
+        e.preventDefault()
+        e.stopPropagation()
+        props.onClose()
+        break
     }
   }
 
@@ -374,9 +486,9 @@ export function TargetDetailPanel(props: TargetDetailPanelProps) {
   }
 
   async function doCommit() {
-    if (!commitMsg().trim() || stagedCount() === 0) return
-    if (!(await act(() => commitIndex(props.root, commitMsg())))) return
-    setCommitMsg("")
+    if (!props.commitMsg().trim() || stagedCount() === 0) return
+    if (!(await act(() => commitIndex(props.root, props.commitMsg())))) return
+    props.onCommitMsgChange("")
     props.toast("Committed")
   }
 
@@ -441,8 +553,8 @@ export function TargetDetailPanel(props: TargetDetailPanelProps) {
           <textarea
             class="field"
             placeholder={`Commit message (${stagedCount()}개 staged) — ⌘/Ctrl+Enter`}
-            value={commitMsg()}
-            onInput={(e) => setCommitMsg(e.currentTarget.value)}
+            value={props.commitMsg()}
+            onInput={(e) => props.onCommitMsgChange(e.currentTarget.value)}
             onKeyDown={(e) => {
               e.stopPropagation()
               if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) {
@@ -454,7 +566,7 @@ export function TargetDetailPanel(props: TargetDetailPanelProps) {
           <button
             type="button"
             class="btn"
-            disabled={busy() || stagedCount() === 0 || !commitMsg().trim()}
+            disabled={busy() || stagedCount() === 0 || !props.commitMsg().trim()}
             onClick={() => void doCommit()}
           >
             Commit {stagedCount()}개

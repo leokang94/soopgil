@@ -194,20 +194,25 @@
   flex: none;
 }
 
-/* 파일 섹션 */
+/* 파일 섹션 — .cd 가 전체 스크롤을 담당하므로 여기서는 넘치지 않게 한다 */
 .cd-files {
-  flex: 1;
+  flex: none;
   display: flex;
   flex-direction: column;
-  min-height: 0;
+  min-height: 200px;
   border-top: 1px solid var(--border);
-  overflow-y: auto;
 }
 
 /* CommitDetail 하위에서 파일 포커스 테두리 — files.css 의 .cv:focus-within 규칙을 흉내 낸다 */
 .cd:focus-within .cv-file.active {
   outline: 1px solid var(--accent);
   outline-offset: -1px;
+}
+
+/* .cd 안에서 .cv-files 는 자연 높이로 늘어난다 — .cd 의 overflow-y:auto 가 담당 */
+.cd .cv-files {
+  overflow-y: visible;
+  flex: none;
 }
 
 /* ── TargetDetailPanel ── */

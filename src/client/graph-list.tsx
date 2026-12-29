@@ -336,11 +336,14 @@ function RowContent(props: { commit: CommitRow; commitColor: string }) {
 // ── 컬럼 헤더 ─────────────────────────────────────────────────────────────────
 
 function ColHeader(props: {
+  ref: (el: HTMLDivElement) => void
   onDragRef: (e: MouseEvent) => void
   onDragGraph: (e: MouseEvent) => void
+  onKeyRef: (e: KeyboardEvent) => void
+  onKeyGraph: (e: KeyboardEvent) => void
 }) {
   return (
-    <div class="gl-col-header" aria-hidden="true">
+    <div ref={props.ref} class="gl-col-header">
       <div class="gl-col-ref-header">
         브랜치 / 태그
         <button
@@ -348,6 +351,7 @@ function ColHeader(props: {
           class="gl-drag-handle"
           aria-label="ref 열 너비 조절"
           onMouseDown={props.onDragRef}
+          onKeyDown={props.onKeyRef}
         />
       </div>
       <div class="gl-col-graph-header">
@@ -357,6 +361,7 @@ function ColHeader(props: {
           class="gl-drag-handle"
           aria-label="graph 열 너비 조절"
           onMouseDown={props.onDragGraph}
+          onKeyDown={props.onKeyGraph}
         />
       </div>
       <div class="gl-col-subject-header">커밋 메시지</div>
@@ -383,6 +388,7 @@ export interface GraphListProps {
 
 export function GraphList(props: GraphListProps) {
   let containerRef!: HTMLDivElement
+  let headerRef!: HTMLDivElement
   const [scrollTop, setScrollTop] = createSignal(0)
   const [containerH, setContainerH] = createSignal(600)
   const [hasFocus, setHasFocus] = createSignal(false)
@@ -439,6 +445,8 @@ export function GraphList(props: GraphListProps) {
   function handleScroll(e: Event) {
     const el = e.currentTarget as HTMLDivElement
     setScrollTop(el.scrollTop)
+    // 헤더와 행의 가로 스크롤 위치를 맞춘다
+    headerRef.scrollLeft = el.scrollLeft
     const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < ROW_H * 15
     if (nearBottom && !props.loadingMore && props.hasMore) props.onScrollNearBottom()
   }
@@ -465,7 +473,7 @@ export function GraphList(props: GraphListProps) {
   function onDragGraph(e: MouseEvent) {
     e.preventDefault()
     const startX = e.clientX
-    const startW = graphColMinW()
+    const startW = graphColW()
     const onMove = (me: MouseEvent) => {
       setGraphColMinW(Math.max(32, startW + me.clientX - startX))
     }
@@ -476,6 +484,33 @@ export function GraphList(props: GraphListProps) {
     }
     window.addEventListener("mousemove", onMove)
     window.addEventListener("mouseup", onUp)
+  }
+
+  // 방향키로 열 너비 조절 (Shift 로 5× 스텝)
+  function onKeyRef(e: KeyboardEvent) {
+    const step = e.shiftKey ? 20 : 4
+    if (e.key === "ArrowLeft") {
+      e.preventDefault()
+      setRefColW((w) => Math.max(60, w - step))
+      saveCols(refColW(), graphColMinW())
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault()
+      setRefColW((w) => Math.max(60, w + step))
+      saveCols(refColW(), graphColMinW())
+    }
+  }
+
+  function onKeyGraph(e: KeyboardEvent) {
+    const step = e.shiftKey ? 20 : 4
+    if (e.key === "ArrowLeft") {
+      e.preventDefault()
+      setGraphColMinW((w) => Math.max(32, w - step))
+      saveCols(refColW(), graphColMinW())
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault()
+      setGraphColMinW((w) => Math.max(32, w + step))
+      saveCols(refColW(), graphColMinW())
+    }
   }
 
   const scrollEl = (
@@ -596,7 +631,13 @@ export function GraphList(props: GraphListProps) {
         } as Record<string, string>
       }
     >
-      <ColHeader onDragRef={onDragRef} onDragGraph={onDragGraph} />
+      <ColHeader
+        ref={(el) => (headerRef = el)}
+        onDragRef={onDragRef}
+        onDragGraph={onDragGraph}
+        onKeyRef={onKeyRef}
+        onKeyGraph={onKeyGraph}
+      />
       {scrollEl}
     </div>
   )

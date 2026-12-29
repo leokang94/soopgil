@@ -54,6 +54,8 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = createSignal(false)
   // SSE 이벤트마다 올라가는 값 — Changes pane 이 working 대상을 다시 읽는 신호
   const [refreshTick, setRefreshTick] = createSignal(0)
+  // 작업 트리 commit 초안 — TargetDetailPanel 과 ChangesView 가 같은 signal 을 쓴다
+  const [commitMsg, setCommitMsg] = createSignal("")
   const [reviewQueue, setReviewQueue] = createSignal<readonly ReviewComment[]>([])
 
   const [snapshot, setSnapshot] = createSignal<RepoSnapshot | null>(null)
@@ -463,6 +465,7 @@ export function App() {
             case "Enter":
               e.preventDefault()
               commitSearch()
+              searchInputRef?.blur()
               break
             case "Escape":
               e.preventDefault()
@@ -732,6 +735,8 @@ export function App() {
                         onClose={handlePaneClose}
                         onSelectFile={handleSelectFile}
                         toast={showToast}
+                        commitMsg={commitMsg}
+                        onCommitMsgChange={setCommitMsg}
                       />
                     )
                   })()}
@@ -755,6 +760,8 @@ export function App() {
                   onOpenSettings={() => setSettingsOpen(true)}
                   onCycleAppearance={cycleAppearance}
                   urlTargetId={urlTarget ?? undefined}
+                  commitMsg={commitMsg}
+                  onCommitMsgChange={setCommitMsg}
                 />
               </div>
             </Show>

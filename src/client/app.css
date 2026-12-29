@@ -125,10 +125,15 @@
 
 .app-search-clear {
   flex-shrink: 0;
-  min-height: unset;
-  height: 20px;
+  /* .btn 의 24px 최소 높이를 유지하고, coarse pointer 에서는 36px 로 확장 */
   padding: 0 var(--sp-1);
   font-size: 10px;
+}
+
+@media (pointer: coarse) {
+  .app-search-clear {
+    min-height: 36px;
+  }
 }
 
 /* ── 본문 레이아웃 ── */
@@ -193,6 +198,8 @@
   font-size: var(--fs-1);
   color: var(--muted);
   user-select: none;
+  /* JS 로 scrollLeft 를 동기화하므로 overflow: hidden 으로 고정 */
+  overflow: hidden;
 }
 
 .gl-col-ref-header {
@@ -254,21 +261,36 @@
   white-space: nowrap;
 }
 
-/* 열 너비 드래그 핸들 버튼 */
+/* 열 너비 드래그 핸들 버튼 — 표시선은 ::after 로 좁게, 클릭 영역은 24px */
 .gl-drag-handle {
   position: absolute;
   right: 0;
   top: 0;
   bottom: 0;
-  width: 6px;
+  width: 24px;
   cursor: col-resize;
   background: transparent;
   border: none;
   padding: 0;
-  /* hover 시 얇은 accent 선으로 핸들 위치 표시 */
 }
 
-.gl-drag-handle:hover {
+@media (pointer: coarse) {
+  .gl-drag-handle {
+    width: 36px;
+  }
+}
+
+.gl-drag-handle::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: transparent;
+}
+
+.gl-drag-handle:hover::after {
   background: var(--accent);
   opacity: 0.6;
 }

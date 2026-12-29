@@ -95,12 +95,26 @@ export const CommitDetailServiceLive = Layer.effect(
   Effect.gen(function* () {
     const git = yield* GitService
 
+    // rev 를 commit hash 로 단일 해석 — 옵션 주입과 annotated tag 를 함께 처리한다
+    const resolveCommit = (root: string, rev: string) =>
+      git
+        .run(root, ["rev-parse", "--verify", "--end-of-options", `${rev}^{commit}`])
+        .pipe(Effect.map((s) => s.trim()))
+
     const getDetail = (root: string, rev: string) =>
       Effect.gen(function* () {
-        const [showOut, refsText] = yield* Effect.all(
+        // rev 를 먼저 단일 commit hash 로 검증한다
+        const commitHash = yield* resolveCommit(root, rev)
+
+        const [showOut, refsText, headBranch] = yield* Effect.all(
           [
-            git.run(root, ["show", "-s", `--format=${SHOW_FORMAT}`, rev]),
+            git.run(root, ["show", "-s", `--format=${SHOW_FORMAT}`, commitHash]),
             git.run(root, ["for-each-ref", `--format=${REF_FORMAT}`, HEADS, REMOTES, TAGS]),
+            // detached HEAD 이면 실패 — 그 경우 빈 문자열로 대체한다
+            git.run(root, ["symbolic-ref", "-q", "--short", "HEAD"]).pipe(
+              Effect.map((s) => s.trim()),
+              Effect.orElseSucceed(() => ""),
+            ),
           ],
           { concurrency: "unbounded" },
         )
@@ -138,15 +152,20 @@ export const CommitDetailServiceLive = Layer.effect(
           : afterSubject.trimEnd()
 
         const parents = parentsStr ? parentsStr.split(" ").filter(Boolean) : []
-        const refs = refsForCommit(refsText, hash)
 
+        // 현재 branch 에 해당하는 ref 만 current: true 로 표시한다
+        const refs = refsForCommit(refsText, hash).map((r) =>
+          r.type === "branch" && r.name === headBranch ? { ...r, current: true } : r,
+        )
+
+        const avatar = avatarUrl(authorEmail)
         return {
           hash,
           shortHash: hash.slice(0, 7),
           parents,
           author,
           authorEmail,
-          authorAvatar: avatarUrl(authorEmail),
+          ...(avatar !== undefined ? { authorAvatar: avatar } : {}),
           authorDate: Number(atStr) || 0,
           committer,
           committerEmail,

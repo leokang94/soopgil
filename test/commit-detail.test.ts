@@ -1,13 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test"
+import { existsSync } from "node:fs"
 import { mkdir, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Effect, Layer } from "effect"
+import { Effect, Layer, Schema } from "effect"
 import {
   CommitDetailService,
   CommitDetailServiceLive,
 } from "../src/server/services/commit-detail.ts"
 import { GitServiceLive } from "../src/server/services/git.ts"
+import { CommitDetailSchema } from "../src/shared/schemas.ts"
 
 async function makeRepo(): Promise<string> {
   const raw = join(tmpdir(), `soopgil-cd-${Date.now()}`)
@@ -171,5 +173,97 @@ describe("commit-detail: 없는 rev", () => {
       s.getDetail(dir, "0000000000000000000000000000000000000000"),
     )
     await expect(Effect.runPromise(effect.pipe(Effect.provide(TestLayer)))).rejects.toThrow()
+  })
+})
+
+describe("commit-detail: 옵션 주입 차단", () => {
+  let dir: string
+  let tmpFile: string
+
+  beforeEach(async () => {
+    dir = await makeRepo()
+    await commit(dir, "init")
+    tmpFile = join(tmpdir(), `soopgil-inject-${Date.now()}`)
+  })
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true })
+    await rm(tmpFile, { force: true })
+  })
+
+  it("rev=--output=<파일> 이면 실패하고 파일이 생기지 않는다", async () => {
+    const effect = CommitDetailService.use((s) => s.getDetail(dir, `--output=${tmpFile}`))
+    await expect(Effect.runPromise(effect.pipe(Effect.provide(TestLayer)))).rejects.toThrow()
+    expect(existsSync(tmpFile)).toBe(false)
+  })
+})
+
+describe("commit-detail: annotated tag 조회", () => {
+  let dir: string
+  let hash: string
+
+  beforeEach(async () => {
+    dir = await makeRepo()
+    hash = await commit(dir, "tagged commit")
+    await git(dir, ["tag", "-a", "v2.0.0", "-m", "release v2"])
+  })
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true })
+  })
+
+  it("annotated tag 이름으로 조회하면 commit hash·subject 가 올바르다", async () => {
+    const detail = await run(CommitDetailService.use((s) => s.getDetail(dir, "v2.0.0")))
+    expect(detail.hash).toBe(hash)
+    expect(detail.shortHash).toBe(hash.slice(0, 7))
+    expect(detail.subject).toBe("tagged commit")
+  })
+})
+
+describe("commit-detail: current branch", () => {
+  let dir: string
+  let hash: string
+
+  beforeEach(async () => {
+    dir = await makeRepo()
+    hash = await commit(dir, "shared commit")
+    // 같은 commit 을 가리키는 다른 branch 생성 — checkout 없이
+    await git(dir, ["branch", "other"])
+  })
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true })
+  })
+
+  it("현재 branch 는 current: true, 같은 commit 의 다른 branch 는 false 다", async () => {
+    const detail = await run(CommitDetailService.use((s) => s.getDetail(dir, hash)))
+    const mainRef = detail.refs.find((r) => r.type === "branch" && r.name === "main")
+    const otherRef = detail.refs.find((r) => r.type === "branch" && r.name === "other")
+    expect(mainRef?.current).toBe(true)
+    expect(otherRef?.current).toBe(false)
+  })
+})
+
+describe("commit-detail: 빈 authorEmail", () => {
+  let dir: string
+  let hash: string
+
+  beforeEach(async () => {
+    dir = await makeRepo()
+    // 빈 email commit — git config 로 덮어쓴다
+    await git(dir, ["config", "user.email", ""])
+    hash = await commit(dir, "no email commit")
+  })
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true })
+  })
+
+  it("빈 이메일 commit 의 응답이 CommitDetailSchema 로 encode 된다", async () => {
+    const detail = await run(CommitDetailService.use((s) => s.getDetail(dir, hash)))
+    expect(detail.authorEmail).toBe("")
+    expect("authorAvatar" in detail).toBe(false)
+    // Schema encode 가 실패하지 않아야 한다
+    expect(() => Schema.encodeSync(CommitDetailSchema)(detail)).not.toThrow()
   })
 })

@@ -1,7 +1,7 @@
 // ref chip — graph 의 ref 열·좁은 화면 인라인 chip·commit detail 이 같은 모양을 쓴다.
-// 로컬 branch 와 짝 remote(origin/main ↔ main)는 한 chip 으로 합치고 globe 로 표시한다
 
-import { For } from "solid-js"
+import { createMemo, For, Show } from "solid-js"
+import { buildChips, type ChipDef } from "../shared/ref-chips.ts"
 import type { Ref } from "../shared/schemas.ts"
 
 // ── 아이콘 (인라인 SVG, 12×12 viewBox, currentColor) ──────────────────────────
@@ -101,52 +101,6 @@ export function IconCopy() {
   )
 }
 
-// ── chip 모델 ─────────────────────────────────────────────────────────────────
-
-type ChipDef =
-  | { kind: "head"; name: string; hasRemote: boolean }
-  | { kind: "branch"; name: string; hasRemote: boolean }
-  | { kind: "tag"; name: string }
-  | { kind: "remote"; shortName: string; fullName: string }
-
-function buildChips(refs: readonly Ref[]): ChipDef[] {
-  const localNames = new Set(refs.filter((r) => r.type === "branch").map((r) => r.name))
-  const pairedRemotes = new Set<string>()
-  const localToPairedRemote = new Map<string, string>()
-
-  for (const r of refs) {
-    if (r.type !== "remote") continue
-    // "origin/main" → "main", "upstream/feature/x" → "feature/x"
-    const loc = r.name.split("/").slice(1).join("/")
-    if (localNames.has(loc)) {
-      pairedRemotes.add(r.name)
-      if (!localToPairedRemote.has(loc)) localToPairedRemote.set(loc, r.name)
-    }
-  }
-
-  const chips: ChipDef[] = []
-  for (const r of refs) {
-    if (r.type === "head") continue
-    if (r.type === "branch") {
-      chips.push({
-        kind: r.current ? "head" : "branch",
-        name: r.name,
-        hasRemote: localToPairedRemote.has(r.name),
-      })
-    } else if (r.type === "tag") {
-      chips.push({ kind: "tag", name: r.name })
-    } else if (r.type === "remote" && !pairedRemotes.has(r.name) && !r.name.endsWith("/HEAD")) {
-      // origin/HEAD 는 기본 브랜치를 가리키는 symref 라 같은 commit 의 origin/main 과 중복이다
-      chips.push({
-        kind: "remote",
-        shortName: r.name.split("/").slice(1).join("/") || r.name,
-        fullName: r.name,
-      })
-    }
-  }
-  return chips
-}
-
 function RemoteMark() {
   return (
     <span class="chip-remote-icon">
@@ -158,8 +112,10 @@ function RemoteMark() {
 function ChipElement(props: { chip: ChipDef; color: string }) {
   const chip = props.chip
   if (chip.kind === "head") {
+    const title =
+      chip.remoteNames.length > 0 ? `${chip.name} ← ${chip.remoteNames.join(", ")}` : chip.name
     return (
-      <span class="chip chip-head" title={chip.name}>
+      <span class="chip chip-head" title={title}>
         <IconCheck />
         <span class="chip-name">{chip.name}</span>
         {chip.hasRemote && <RemoteMark />}
@@ -167,11 +123,13 @@ function ChipElement(props: { chip: ChipDef; color: string }) {
     )
   }
   if (chip.kind === "branch") {
+    const title =
+      chip.remoteNames.length > 0 ? `${chip.name} ← ${chip.remoteNames.join(", ")}` : chip.name
     return (
       <span
         class="chip chip-branch"
         style={{ "--chip": props.color } as Record<string, string>}
-        title={chip.name}
+        title={title}
       >
         <IconBranch />
         <span class="chip-name">{chip.name}</span>
@@ -202,23 +160,26 @@ export function RefChips(props: {
   class: string
   max?: number
 }) {
-  const chips = buildChips(props.refs)
-  if (chips.length === 0) return null
-  const max = props.max ?? chips.length
-  const hidden = chips.slice(max)
+  // props.refs 가 바뀔 때마다 chip 을 재계산한다
+  const chips = createMemo(() => buildChips(props.refs))
+  const max = () => props.max ?? chips().length
+  const visible = () => chips().slice(0, max())
+  const hidden = () => chips().slice(max())
   return (
-    <div class={props.class}>
-      <For each={chips.slice(0, max)}>
-        {(chip) => <ChipElement chip={chip} color={props.color} />}
-      </For>
-      {hidden.length > 0 && (
-        <span
-          class="chip chip-overflow"
-          title={hidden.map((c) => (c.kind === "remote" ? c.fullName : c.name)).join(", ")}
-        >
-          +{hidden.length}
-        </span>
-      )}
-    </div>
+    <Show when={chips().length > 0}>
+      <div class={props.class}>
+        <For each={visible()}>{(chip) => <ChipElement chip={chip} color={props.color} />}</For>
+        <Show when={hidden().length > 0}>
+          <span
+            class="chip chip-overflow"
+            title={hidden()
+              .map((c) => (c.kind === "remote" ? c.fullName : c.name))
+              .join(", ")}
+          >
+            +{hidden().length}
+          </span>
+        </Show>
+      </div>
+    </Show>
   )
 }
