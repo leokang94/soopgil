@@ -1,45 +1,44 @@
-// gg の resolve.go を TypeScript に移植
-// Token (@main, @current, @all) を git ref 名に解決し、first-parent ルールを決める
+// gg 의 resolve.go 를 옮긴 것 — selection.json 을 gg 와 똑같이 해석해야 해서 동작을 그대로 맞춘다.
+// Token(@main, @current, @all)을 git ref 이름으로 풀고 first-parent 여부를 정한다
 
 export interface ResolveResult {
-  // git log に渡す引数 (--all または ref 名のリスト)
+  // git log 에 넘길 인자(--all 또는 ref 이름 목록)
   readonly refs: readonly string[]
-  // first-parent モードを使うか (Focus かつ main ≠ current のとき)
+  // first-parent 로 그릴지(Focus 이고 main ≠ current 일 때)
   readonly firstParent: boolean
 }
 
-// 利用可能な ref を検索するためのコールバック — Git サービスに依存しない純関数テスト用
+// ref 존재 여부를 묻는 callback — Git service 없이 순수 함수로 테스트하려고 분리했다
 export interface RefResolver {
-  // ローカルブランチ refs/heads/<name> が存在するか
+  // 로컬 브랜치 refs/heads/<name> 이 있는지
   localBranchExists: (name: string) => boolean
-  // origin/<name> が存在するか
+  // origin/<name> 이 있는지
   originBranchExists: (name: string) => boolean
 }
 
-// ブランチ名を解決: ローカル優先、次に origin/<name>。どちらも存在しなければ undefined
+// 브랜치 이름 풀기: 로컬 우선, 다음 origin/<name>. 둘 다 없으면 undefined
 export function resolveBranchRef(name: string, resolver: RefResolver): string | undefined {
   if (resolver.localBranchExists(name)) return name
   if (resolver.originBranchExists(name)) return `origin/${name}`
   return undefined
 }
 
-// ref が実際に存在するか (ローカル・リモート・タグを含む短い ref 名)
+// 선택 항목이 로컬 브랜치나 origin/<name> 으로 실재하는지
 export function refExists(name: string, resolver: RefResolver): boolean {
-  // ローカルブランチ、origin/<name>、またはそのまま (タグや完全な ref など)
+  // 태그·전체 ref 이름은 실재로 치지 않는다
   if (resolver.localBranchExists(name)) return true
   if (resolver.originBranchExists(name)) return true
   return false
 }
 
-// 選択トークンを解決して git log 引数を返す
-// gg の ResolveSelection と完全に等価
+// 선택 token 을 풀어 git log 인자를 돌려준다 — gg 의 ResolveSelection 과 결과가 같아야 한다
 export function resolveSelection(
   sel: readonly string[],
   mainBranch: string,
   currentBranch: string | undefined,
   resolver: RefResolver,
 ): ResolveResult {
-  // @all があれば全体モード
+  // @all 이 있으면 전체 모드
   if (sel.includes("@all")) {
     return { refs: ["--all"], firstParent: false }
   }
@@ -64,19 +63,19 @@ export function resolveSelection(
   }
 
   if (refs.length === 0) {
-    // 解決できなかった場合は Focus にフォールバック
-    // 既に Focus トークンで呼ばれている場合は --all を返して無限再帰を防ぐ
+    // 아무것도 못 풀면 Focus 로 돌아간다.
+    // 이미 Focus token 으로 불렸다면 --all 을 돌려 무한 재귀를 막는다
     if (isFocusSel) return { refs: ["--all"], firstParent: false }
     return resolveSelection(["@main", "@current"], mainBranch, currentBranch, resolver)
   }
 
-  // first-parent: 選択が正確に @main + @current で、かつ両ブランチが異なる場合のみ
+  // first-parent 는 선택이 정확히 @main + @current 이고 두 브랜치가 다를 때만
   const firstParent = isFocusSel && !!mainBranch && !!currentBranch && mainBranch !== currentBranch
 
   return { refs, firstParent }
 }
 
-// sel が @main と @current だけを含む (順不同) か
+// sel 이 @main 과 @current 만 담고 있는지(순서 무관)
 function isFocusTokens(sel: readonly string[]): boolean {
   if (sel.length !== 2) return false
   return (
@@ -84,18 +83,18 @@ function isFocusTokens(sel: readonly string[]): boolean {
   )
 }
 
-// gitMainBranch と同じ優先順位でメインブランチを決定 — gg の main.go と一致
+// gg 의 main.go(gitMainBranch)와 같은 우선순위로 main 브랜치를 정한다
 export function pickMainBranch(
   localBranches: ReadonlySet<string>,
   originBranches: ReadonlySet<string>,
   originHeadTarget: string | undefined,
 ): string {
-  // 1. ローカルの main / master
+  // 1. 로컬 main / master
   if (localBranches.has("main")) return "main"
   if (localBranches.has("master")) return "master"
-  // 2. origin/HEAD のターゲット
+  // 2. origin/HEAD 가 가리키는 브랜치
   if (originHeadTarget) return originHeadTarget
-  // 3. origin の main / master
+  // 3. origin 의 main / master
   if (originBranches.has("main")) return "main"
   if (originBranches.has("master")) return "master"
   return "main"

@@ -18,14 +18,14 @@ export const RefSchema = Schema.Struct({
   name: Schema.String,
   hash: Schema.String,
   current: Schema.Boolean,
-  // origin の HEAD ターゲット; すべての Ref に存在するが省略時は false 扱い
+  // origin 의 HEAD 가 가리키는지. 모든 Ref 에 있지만 생략하면 false 로 본다
   originHead: Schema.optionalKey(Schema.Boolean),
   synced: Schema.optionalKey(Schema.Boolean),
   isDefault: Schema.optionalKey(Schema.Boolean),
 })
 export type Ref = typeof RefSchema.Type
 
-// ── Uncommitted カウント ───────────────────────────────────────────────────────
+// ── Uncommitted 개수 ─────────────────────────────────────────────────────────────
 
 export const UncommittedSchema = Schema.Struct({
   staged: Schema.Number,
@@ -35,7 +35,7 @@ export const UncommittedSchema = Schema.Struct({
 })
 export type Uncommitted = typeof UncommittedSchema.Type
 
-// ── コミット行 ───────────────────────────────────────────────────────────────
+// ── 커밋 행 ──────────────────────────────────────────────────────────────────────
 
 export const UNCOMMITTED = "uncommitted"
 
@@ -54,7 +54,7 @@ export const CommitRowSchema = Schema.Struct({
 })
 export type CommitRow = typeof CommitRowSchema.Type
 
-// ── リポジトリスナップショット ────────────────────────────────────────────────
+// ── repo snapshot ────────────────────────────────────────────────────────────────
 
 export const RepoSnapshotSchema = Schema.Struct({
   root: Schema.String,
@@ -71,7 +71,7 @@ export const RepoSnapshotSchema = Schema.Struct({
 })
 export type RepoSnapshot = typeof RepoSnapshotSchema.Type
 
-// ── コミット詳細 ─────────────────────────────────────────────────────────────
+// ── 커밋 상세 ────────────────────────────────────────────────────────────────────
 
 export const CommitDetailSchema = Schema.Struct({
   hash: Schema.String,
@@ -106,7 +106,7 @@ export const ReviewRequestSchema = Schema.Struct({
 })
 export type ReviewRequest = typeof ReviewRequestSchema.Type
 
-// ── SSE イベント ──────────────────────────────────────────────────────────────
+// ── SSE 이벤트 ───────────────────────────────────────────────────────────────────
 
 export const SseEventSchema = Schema.Union([
   Schema.Struct({ type: Schema.Literal("refs"), root: Schema.String }),
@@ -115,7 +115,7 @@ export const SseEventSchema = Schema.Union([
 ])
 export type SseEvent = typeof SseEventSchema.Type
 
-// ── サーバ状態ファイル ─────────────────────────────────────────────────────────
+// ── 서버 상태 파일 ───────────────────────────────────────────────────────────────
 
 export const ServerStateSchema = Schema.Struct({
   pid: Schema.Number,

@@ -10,7 +10,7 @@ import { SnapshotService, SnapshotServiceLive } from "../src/server/services/sna
 async function makeRepo(): Promise<string> {
   const raw = join(tmpdir(), `soopgil-snap-${Date.now()}`)
   await mkdir(raw, { recursive: true })
-  // macOS: /var/folders → /private/var/folders; realpath で git の出力と一致させる
+  // macOS 는 /var/folders → /private/var/folders 다. realpath 로 git 출력과 경로를 맞춘다
   const dir = await realpath(raw)
   await git(dir, ["init", "-b", "main"])
   await git(dir, ["config", "user.email", "test@test.com"])

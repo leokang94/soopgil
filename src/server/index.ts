@@ -65,9 +65,9 @@ function guessMime(path: string): string {
   return "application/octet-stream"
 }
 
-// staticFiles が文字列パス (with { type: "file" } の値) の Map
-// サイズ 0 なら dist/client/ をディスクから読む (開発環境・ソース直接実行)
-// getConfig は index.html 서빙 시에만 호출한다 — 첫 페인트 테마 주입
+// files 는 경로 → 파일 경로 문자열(with { type: "file" } 의 값) Map 이다.
+// 비어 있으면 dist/client/ 를 디스크에서 읽는다(개발 환경, 소스 직접 실행).
+// getConfig 는 index.html 을 낼 때만 부른다 — 첫 paint 부터 테마를 맞추려고 주입한다
 async function serveStatic(
   url: URL,
   files: Map<string, string>,
