@@ -1,4 +1,7 @@
 import { describe, expect, it } from "bun:test"
+import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { authenticate, extractCookieToken, unauthorized } from "../src/server/auth.ts"
 import { startServer } from "../src/server/index.ts"
 
@@ -57,22 +60,30 @@ describe("server auth integration", () => {
   })
 
   // 쿠키가 없는 다른 기기(iOS Tern 의 browser block 등)가 같은 주소를 다시 불러오는 경우
-  it("?t=TOKEN 주소는 redirect 없이 그대로 열리고, 심은 쿠키로 API 를 부른다", async () => {
-    const srv = await startServer({ port: 0, token: TOKEN, staticFiles: new Map() })
+  it("?t=TOKEN 주소는 redirect 없이 page 를 내고, 심은 쿠키로 API 를 부른다", async () => {
+    // dist/client 가 없는 환경에서도 page 응답을 확인하도록 index.html 을 직접 넣는다
+    const dir = await mkdtemp(join(tmpdir(), "soopgil-auth-"))
+    const index = join(dir, "index.html")
+    await writeFile(index, "<!doctype html><html><body>soopgil</body></html>")
+    const srv = await startServer({
+      port: 0,
+      token: TOKEN,
+      staticFiles: new Map([["index.html", index]]),
+    })
+    const page = `http://127.0.0.1:${srv.port}/?t=${TOKEN}&root=/x`
     try {
-      const pageRes = await fetch(`http://127.0.0.1:${srv.port}/?t=${TOKEN}&root=/x`, {
-        redirect: "manual",
-      })
-      expect(pageRes.status).not.toBe(302)
-      expect(pageRes.status).not.toBe(401)
-      const cookie = pageRes.headers.get("set-cookie") ?? ""
+      const first = await fetch(page, { redirect: "manual" })
+      expect(first.status).toBe(200)
+      expect(first.headers.get("location")).toBeNull()
+      expect(await first.text()).toContain("soopgil")
+      const cookie = first.headers.get("set-cookie") ?? ""
       expect(cookie).toContain(`soopgil_token=${TOKEN}`)
 
-      // 같은 주소를 쿠키 없이 다시 불러와도 통과한다
-      const again = await fetch(`http://127.0.0.1:${srv.port}/?t=${TOKEN}&root=/x`, {
-        redirect: "manual",
-      })
-      expect(again.status).not.toBe(401)
+      // 같은 주소를 쿠키 없이 다시 불러와도 page 가 나온다
+      const again = await fetch(page, { redirect: "manual" })
+      expect(again.status).toBe(200)
+      expect(again.headers.get("location")).toBeNull()
+      expect(await again.text()).toContain("soopgil")
 
       const snapRes = await fetch(`http://127.0.0.1:${srv.port}/api/snapshot?root=/nonexistent`, {
         headers: { Cookie: cookie.split(";")[0] ?? "" },
@@ -81,6 +92,7 @@ describe("server auth integration", () => {
       expect(snapRes.status).not.toBe(401)
     } finally {
       srv.stop()
+      await rm(dir, { recursive: true, force: true })
     }
   })
 })
