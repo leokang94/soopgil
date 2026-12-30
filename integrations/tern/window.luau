@@ -45,7 +45,7 @@ local function query(u: string): { [string]: string }
 	return q
 end
 
--- soopgil 은 127.0.0.1 에만 붙고 URL 에 root 가 있다. 첫 로드 뒤 토큰(t=)은 쿠키로 옮겨져 URL 에서 빠진다.
+-- soopgil 은 127.0.0.1 에만 붙고 URL 에 root 와 토큰(t=)이 있다. 토큰은 서버마다 새로 만들어진다.
 local function soopgil_query(u: string?): { [string]: string }?
 	if u == nil or not string.match(u, "^http://127%.0%.0%.1:%d+/") then
 		return nil
@@ -187,7 +187,8 @@ local function open_request(cx, req: Request, mode: Mode)
 				local have = soopgil_query(b.url)
 				-- review target 이 다르면 다른 page 로 본다 — 기존 page 의 선택을 바꾸려면 다시 실어야 하고, 그러면 미전송 review 가 사라진다
 				if have and same_page(have, want) and have.target == want.target then
-					if port_of(b.url) == port_of(url) then
+					-- 토큰까지 같아야 같은 서버다 — 다시 뜬 서버가 같은 port 를 받을 수 있다
+					if port_of(b.url) == port_of(url) and have.t == want.t then
 						cx1.layout:focus(b.block)
 						return
 					end

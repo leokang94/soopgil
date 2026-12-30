@@ -1,10 +1,5 @@
 import { describe, expect, it } from "bun:test"
-import {
-  extractCookieToken,
-  isAuthenticated,
-  tryTokenExchange,
-  unauthorized,
-} from "../src/server/auth.ts"
+import { authenticate, extractCookieToken, unauthorized } from "../src/server/auth.ts"
 import { startServer } from "../src/server/index.ts"
 
 describe("auth helpers", () => {
@@ -16,44 +11,30 @@ describe("auth helpers", () => {
     expect(extractCookieToken("other=val")).toBeUndefined()
   })
 
-  it("isAuthenticated: 올바른 쿠키는 통과", () => {
+  it("authenticate: 올바른 쿠키는 통과, 쿠키를 다시 심지 않는다", () => {
     const req = new Request("http://127.0.0.1/api/snapshot", {
       headers: { Cookie: "soopgil_token=secret" },
     })
-    expect(isAuthenticated(req, "secret")).toBe(true)
+    expect(authenticate(req, "secret")).toEqual({ ok: true })
   })
 
-  it("isAuthenticated: 틀린 토큰은 거부", () => {
-    const req = new Request("http://127.0.0.1/api/snapshot", {
+  it("authenticate: 틀린 쿠키·쿠키 없음은 거부", () => {
+    const wrong = new Request("http://127.0.0.1/api/snapshot", {
       headers: { Cookie: "soopgil_token=wrong" },
     })
-    expect(isAuthenticated(req, "secret")).toBe(false)
+    expect(authenticate(wrong, "secret").ok).toBe(false)
+    expect(authenticate(new Request("http://127.0.0.1/api/snapshot"), "secret").ok).toBe(false)
   })
 
-  it("isAuthenticated: 쿠키 없으면 거부", () => {
-    const req = new Request("http://127.0.0.1/api/snapshot")
-    expect(isAuthenticated(req, "secret")).toBe(false)
+  it("authenticate: 쿠키 없이 ?t=TOKEN 이면 통과하고 쿠키를 심는다", () => {
+    const res = authenticate(new Request("http://127.0.0.1/?t=mytoken&root=/x"), "mytoken")
+    expect(res.ok).toBe(true)
+    expect(res.setCookie).toContain("soopgil_token=mytoken")
+    expect(res.setCookie).toContain("HttpOnly")
   })
 
-  it("tryTokenExchange: ?t=TOKEN → 302 + Set-Cookie", () => {
-    const req = new Request("http://127.0.0.1/?t=mytoken&root=/x")
-    const res = tryTokenExchange(req, "mytoken")
-    if (!res) throw new Error("res가 null이면 안 됩니다")
-    expect(res.status).toBe(302)
-    expect(res.headers.get("location")).toBe("/?root=%2Fx")
-    expect(res.headers.get("set-cookie")).toContain("soopgil_token=mytoken")
-    expect(res.headers.get("set-cookie")).toContain("HttpOnly")
-  })
-
-  it("tryTokenExchange: 틀린 토큰 → 401", () => {
-    const req = new Request("http://127.0.0.1/?t=wrong")
-    const res = tryTokenExchange(req, "real")
-    expect(res?.status).toBe(401)
-  })
-
-  it("tryTokenExchange: 쿼리 없으면 null", () => {
-    const req = new Request("http://127.0.0.1/")
-    expect(tryTokenExchange(req, "tok")).toBeNull()
+  it("authenticate: 틀린 ?t= 는 거부", () => {
+    expect(authenticate(new Request("http://127.0.0.1/?t=wrong"), "real").ok).toBe(false)
   })
 
   it("unauthorized: 401", () => {
@@ -63,52 +44,43 @@ describe("auth helpers", () => {
 
 // 실제 서버 통합 테스트
 describe("server auth integration", () => {
-  let stop: () => void
-  let port: number
   const TOKEN = "test-integration-token"
 
-  it("서버 시작 및 인증 없이 /api/snapshot → 401", async () => {
+  it("인증 없이 /api/snapshot·GET / → 401", async () => {
     const srv = await startServer({ port: 0, token: TOKEN })
-    port = srv.port
-    stop = srv.stop
-
-    const res = await fetch(`http://127.0.0.1:${port}/api/snapshot?root=/tmp`)
-    expect(res.status).toBe(401)
-    stop()
+    try {
+      expect((await fetch(`http://127.0.0.1:${srv.port}/api/snapshot?root=/tmp`)).status).toBe(401)
+      expect((await fetch(`http://127.0.0.1:${srv.port}/`)).status).toBe(401)
+    } finally {
+      srv.stop()
+    }
   })
 
-  it("쿠키 없이 비-API 경로 (GET /) → 401", async () => {
-    const srv = await startServer({ port: 0, token: TOKEN })
-    const res = await fetch(`http://127.0.0.1:${srv.port}/`)
-    expect(res.status).toBe(401)
-    srv.stop()
-  })
+  // 쿠키가 없는 다른 기기(iOS Tern 의 browser block 등)가 같은 주소를 다시 불러오는 경우
+  it("?t=TOKEN 주소는 redirect 없이 그대로 열리고, 심은 쿠키로 API 를 부른다", async () => {
+    const srv = await startServer({ port: 0, token: TOKEN, staticFiles: new Map() })
+    try {
+      const pageRes = await fetch(`http://127.0.0.1:${srv.port}/?t=${TOKEN}&root=/x`, {
+        redirect: "manual",
+      })
+      expect(pageRes.status).not.toBe(302)
+      expect(pageRes.status).not.toBe(401)
+      const cookie = pageRes.headers.get("set-cookie") ?? ""
+      expect(cookie).toContain(`soopgil_token=${TOKEN}`)
 
-  it("?t=TOKEN으로 쿠키 교환 → 이후 쿠키로 /health 접근", async () => {
-    const srv = await startServer({ port: 0, token: TOKEN })
-    port = srv.port
-    stop = srv.stop
+      // 같은 주소를 쿠키 없이 다시 불러와도 통과한다
+      const again = await fetch(`http://127.0.0.1:${srv.port}/?t=${TOKEN}&root=/x`, {
+        redirect: "manual",
+      })
+      expect(again.status).not.toBe(401)
 
-    // 토큰 교환 — redirect 따라가지 않음
-    const tokenRes = await fetch(`http://127.0.0.1:${port}/?t=${TOKEN}`, { redirect: "manual" })
-    expect(tokenRes.status).toBe(302)
-    const cookie = tokenRes.headers.get("set-cookie") ?? ""
-    expect(cookie).toContain(`soopgil_token=${TOKEN}`)
-    const cookieVal = cookie.split(";")[0] ?? ""
-
-    // /health는 인증 불필요
-    const healthRes = await fetch(`http://127.0.0.1:${port}/health`)
-    expect(healthRes.ok).toBe(true)
-    const body = await healthRes.json()
-    expect(body).toMatchObject({ ok: true })
-
-    // /api/snapshot with cookie
-    const snapRes = await fetch(`http://127.0.0.1:${port}/api/snapshot?root=/nonexistent`, {
-      headers: { Cookie: cookieVal },
-    })
-    // git 에러가 나지만 500 (인증은 통과)
-    expect(snapRes.status).not.toBe(401)
-
-    stop()
+      const snapRes = await fetch(`http://127.0.0.1:${srv.port}/api/snapshot?root=/nonexistent`, {
+        headers: { Cookie: cookie.split(";")[0] ?? "" },
+      })
+      // git 에러가 나지만 인증은 통과
+      expect(snapRes.status).not.toBe(401)
+    } finally {
+      srv.stop()
+    }
   })
 })

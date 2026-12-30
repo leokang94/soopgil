@@ -1,6 +1,6 @@
 import { Effect, Layer, ManagedRuntime } from "effect"
 import { VERSION } from "../shared/version.ts"
-import { isAuthenticated, tryTokenExchange, unauthorized } from "./auth.ts"
+import { authenticate, unauthorized } from "./auth.ts"
 import { injectTheme } from "./inject-theme.ts"
 import {
   applyRoute,
@@ -129,64 +129,65 @@ export async function startServer(
       // 헬스 체크 — 인증 불필요. CLI 가 version 으로 업그레이드 전의 옛 서버를 가려낸다
       if (url.pathname === "/health") return Response.json({ ok: true, version: VERSION })
 
-      // 토큰 교환 (?t=TOKEN → 쿠키 설정 후 리다이렉트)
-      const exchanged = tryTokenExchange(req, opts.token)
-      if (exchanged) return exchanged
-
-      // 쿠키 인증 — API 와 클라이언트 모두 필요
-      if (!isAuthenticated(req, opts.token)) return unauthorized()
-
-      if (url.pathname.startsWith("/api/")) {
-        if (url.pathname === "/api/snapshot" && req.method === "GET")
-          return runtime.runPromise(snapshotRoute(url))
-        if (url.pathname === "/api/selection" && req.method === "GET")
-          return runtime.runPromise(getSelectionRoute(url))
-        if (url.pathname === "/api/selection" && req.method === "PUT")
-          return runtime.runPromise(putSelectionRoute(url, req))
-        if (url.pathname === "/api/review/targets" && req.method === "GET")
-          return runtime.runPromise(reviewTargetsRoute)
-        if (url.pathname === "/api/review/send" && req.method === "POST")
-          return runtime.runPromise(reviewSendRoute(req))
-        if (url.pathname === "/api/changes" && req.method === "GET")
-          return runtime.runPromise(changesRoute(url))
-        if (url.pathname === "/api/diff" && req.method === "GET")
-          return runtime.runPromise(diffRoute(url))
-        if (url.pathname === "/api/blob" && req.method === "GET")
-          return runtime.runPromise(blobRoute(url))
-        if (url.pathname === "/api/stage" && req.method === "POST")
-          return runtime.runPromise(stageRoute(req, "stage"))
-        if (url.pathname === "/api/unstage" && req.method === "POST")
-          return runtime.runPromise(stageRoute(req, "unstage"))
-        if (url.pathname === "/api/apply" && req.method === "POST")
-          return runtime.runPromise(applyRoute(req))
-        if (url.pathname === "/api/discard" && req.method === "POST")
-          return runtime.runPromise(discardRoute(req))
-        if (url.pathname === "/api/commit" && req.method === "GET")
-          return runtime.runPromise(commitDetailRoute(url))
-        if (url.pathname === "/api/commit" && req.method === "POST")
-          return runtime.runPromise(commitRoute(req))
-        if (url.pathname === "/api/watch" && req.method === "GET")
-          return runtime.runPromise(watchRoute(url))
-        if (url.pathname === "/api/client-config" && req.method === "GET")
-          return runtime.runPromise(clientConfigRoute)
-        if (url.pathname === "/api/config" && req.method === "GET")
-          return runtime.runPromise(getConfigRoute)
-        if (url.pathname === "/api/config" && req.method === "PUT")
-          return runtime.runPromise(putConfigRoute(req))
-        if (url.pathname === "/api/open" && req.method === "POST")
-          return runtime.runPromise(openRoute(req))
-        return new Response("Not found", { status: 404 })
-      }
-
-      return serveStatic(url, files, () =>
-        runtime.runPromise(Effect.flatMap(ConfigService, (svc) => svc.get())),
-      )
+      const auth = authenticate(req, opts.token)
+      if (!auth.ok) return unauthorized()
+      const res = await route(req, url)
+      if (auth.setCookie) res.headers.append("Set-Cookie", auth.setCookie)
+      return res
     },
     error(err) {
       console.error("서버 오류:", err)
       return new Response("Internal Server Error", { status: 500 })
     },
   })
+
+  function route(req: Request, url: URL): Promise<Response> | Response {
+    if (url.pathname.startsWith("/api/")) {
+      if (url.pathname === "/api/snapshot" && req.method === "GET")
+        return runtime.runPromise(snapshotRoute(url))
+      if (url.pathname === "/api/selection" && req.method === "GET")
+        return runtime.runPromise(getSelectionRoute(url))
+      if (url.pathname === "/api/selection" && req.method === "PUT")
+        return runtime.runPromise(putSelectionRoute(url, req))
+      if (url.pathname === "/api/review/targets" && req.method === "GET")
+        return runtime.runPromise(reviewTargetsRoute)
+      if (url.pathname === "/api/review/send" && req.method === "POST")
+        return runtime.runPromise(reviewSendRoute(req))
+      if (url.pathname === "/api/changes" && req.method === "GET")
+        return runtime.runPromise(changesRoute(url))
+      if (url.pathname === "/api/diff" && req.method === "GET")
+        return runtime.runPromise(diffRoute(url))
+      if (url.pathname === "/api/blob" && req.method === "GET")
+        return runtime.runPromise(blobRoute(url))
+      if (url.pathname === "/api/stage" && req.method === "POST")
+        return runtime.runPromise(stageRoute(req, "stage"))
+      if (url.pathname === "/api/unstage" && req.method === "POST")
+        return runtime.runPromise(stageRoute(req, "unstage"))
+      if (url.pathname === "/api/apply" && req.method === "POST")
+        return runtime.runPromise(applyRoute(req))
+      if (url.pathname === "/api/discard" && req.method === "POST")
+        return runtime.runPromise(discardRoute(req))
+      if (url.pathname === "/api/commit" && req.method === "GET")
+        return runtime.runPromise(commitDetailRoute(url))
+      if (url.pathname === "/api/commit" && req.method === "POST")
+        return runtime.runPromise(commitRoute(req))
+      if (url.pathname === "/api/watch" && req.method === "GET")
+        return runtime.runPromise(watchRoute(url))
+      if (url.pathname === "/api/client-config" && req.method === "GET")
+        return runtime.runPromise(clientConfigRoute)
+      if (url.pathname === "/api/config" && req.method === "GET")
+        return runtime.runPromise(getConfigRoute)
+      if (url.pathname === "/api/config" && req.method === "PUT")
+        return runtime.runPromise(putConfigRoute(req))
+      if (url.pathname === "/api/open" && req.method === "POST")
+        return runtime.runPromise(openRoute(req))
+      return new Response("Not found", { status: 404 })
+    }
+
+    return serveStatic(url, files, () =>
+      runtime.runPromise(Effect.flatMap(ConfigService, (svc) => svc.get())),
+    )
+  }
 
   const actualPort = server.port ?? opts.port
 
