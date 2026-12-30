@@ -5,7 +5,7 @@ soopgil (숲길, "forest path") is a local, browser-based git graph + changes vi
 ## Principles
 
 - **The core depends on nothing but git and the OS.** Integrations with specific tools (herdr `hc`, tmux, Tern, omp, Claude Code, …) are **plugins**. The core ships only generic built-ins: clipboard copy, writing a file, and the OS browser opener. That opener's command is configurable.
-- Local only: the server binds `127.0.0.1` and requires a random per-server token on every request. Pass the token in the URL once; after that it lives in a cookie.
+- Local only: the server binds `127.0.0.1` and requires a random per-server token on every request. The token is in the URL as `t` and stays there, so another device that reloads the same address can get in (for example a Tern browser block shown in the iOS app). The first request with it also sets a cookie, which the page's API and SSE requests use.
 - One codebase in TypeScript. Bun is the runtime, the server and the compiler. `bun build --compile` produces a single `soopgil` binary with the built client embedded.
 
 ## Stack

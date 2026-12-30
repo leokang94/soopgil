@@ -1,5 +1,5 @@
-// 토큰 인증 — 쿼리 파라미터로 토큰을 받으면 HttpOnly 쿠키로 교환하고 리다이렉트
-// 이후 모든 요청은 쿠키로 인증한다. 서버는 127.0.0.1에만 바인딩되므로 CSRF 위험이 없다
+// 토큰 인증 — URL 의 ?t=TOKEN 또는 HttpOnly 쿠키 중 하나가 맞으면 통과한다.
+// 서버는 127.0.0.1에만 바인딩되므로 CSRF 위험이 없다
 
 const COOKIE_NAME = "soopgil_token"
 
@@ -16,33 +16,23 @@ export function extractCookieToken(cookieHeader: string | null): string | undefi
   return undefined
 }
 
-// 요청에 올바른 토큰이 있는지 확인한다
-export function isAuthenticated(req: Request, serverToken: string): boolean {
-  const cookie = extractCookieToken(req.headers.get("cookie"))
-  return cookie === serverToken
+export interface AuthResult {
+  readonly ok: boolean
+  // 쿼리 토큰으로 들어왔고 쿠키가 아직 없을 때 응답에 붙일 Set-Cookie
+  readonly setCookie?: string
 }
 
-// ?t=TOKEN 쿼리가 있으면 쿠키를 설정하고 토큰 없이 같은 URL로 리다이렉트
-export function tryTokenExchange(req: Request, serverToken: string): Response | null {
-  const url = new URL(req.url)
-  const queryToken = url.searchParams.get("t")
-  if (!queryToken) return null
-  if (queryToken !== serverToken) {
-    return new Response("Unauthorized", { status: 401 })
+// 쿼리 토큰은 URL 에서 지우지 않는다(redirect 없음). Tern 의 browser block 은 iOS 앱·web tab 같은
+// 다른 기기가 같은 주소를 자기 webview 로 다시 불러오는데, 그쪽에는 이 브라우저의 쿠키가 없다.
+// 쿠키는 page 가 부르는 API·SSE 요청(쿼리에 t 가 없다)을 위해 함께 심는다
+export function authenticate(req: Request, serverToken: string): AuthResult {
+  const cookie = extractCookieToken(req.headers.get("cookie"))
+  if (cookie === serverToken) return { ok: true }
+  if (new URL(req.url).searchParams.get("t") !== serverToken) return { ok: false }
+  return {
+    ok: true,
+    setCookie: `${COOKIE_NAME}=${serverToken}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`,
   }
-
-  // 쿼리에서 't' 파라미터를 제거한 URL로 리다이렉트
-  url.searchParams.delete("t")
-  const location =
-    url.pathname + (url.searchParams.size > 0 ? `?${url.searchParams}` : "") + url.hash
-
-  return new Response(null, {
-    status: 302,
-    headers: {
-      Location: location,
-      "Set-Cookie": `${COOKIE_NAME}=${serverToken}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`,
-    },
-  })
 }
 
 // 인증 실패 응답
