@@ -175,6 +175,7 @@ export function CommitDetailPanel(props: CommitDetailPanelProps) {
   )
 
   // 파일 목록 커서 이동과 파일 열기를 hub 핸들러로 처리한다.
+  // moveCursor 는 포커스가 이 패널 안에 있을 때만 소비한다 — 그래프에 포커스가 있으면 앱 핸들러가 커서를 이동한다.
   // back(Esc)은 앱 핸들러가 pane 을 닫는다.
   const hub = useDispatch()
   createEffect(
@@ -183,6 +184,8 @@ export function CommitDetailPanel(props: CommitDetailPanelProps) {
       const unregister = hub.register((action: Action): boolean => {
         switch (action.type) {
           case "moveCursor": {
+            // 포커스가 패널 밖(그래프 등)에 있으면 앱 핸들러로 위임한다
+            if (!panelEl.contains(document.activeElement)) return false
             const list = ordered()
             const idx = list.findIndex((f) => f.id === selectedId())
             const next = list[Math.max(0, Math.min(list.length - 1, idx + action.delta))]
@@ -190,6 +193,8 @@ export function CommitDetailPanel(props: CommitDetailPanelProps) {
             return true
           }
           case "openSelected":
+            // 포커스가 패널 밖에 있으면 앱 핸들러로 위임한다(그래프 포커스 시 Enter 가 커밋을 연다)
+            if (!panelEl.contains(document.activeElement)) return false
             if (selectedId()) props.onSelectFile(selectedId()!)
             return true
           case "openFile":
@@ -248,7 +253,7 @@ export function CommitDetailPanel(props: CommitDetailPanelProps) {
                   type="button"
                   class="btn btn-quiet"
                   aria-label="닫기"
-                  {...act({ type: "back" })}
+                  onClick={() => props.onClose()}
                 >
                   ✕
                 </button>
@@ -439,6 +444,8 @@ export function TargetDetailPanel(props: TargetDetailPanelProps) {
       const unregister = hub.register((action: Action): boolean => {
         switch (action.type) {
           case "moveCursor": {
+            // 포커스가 패널 밖(그래프 등)에 있으면 앱 핸들러로 위임한다
+            if (!panelEl.contains(document.activeElement)) return false
             const list = ordered()
             const idx = list.findIndex((f) => f.id === selectedId())
             const next = list[Math.max(0, Math.min(list.length - 1, idx + action.delta))]
@@ -446,6 +453,8 @@ export function TargetDetailPanel(props: TargetDetailPanelProps) {
             return true
           }
           case "openSelected":
+            // 포커스가 패널 밖에 있으면 앱 핸들러로 위임한다(그래프 포커스 시 Enter 가 커밋을 연다)
+            if (!panelEl.contains(document.activeElement)) return false
             if (selectedId()) props.onSelectFile(selectedId()!)
             return true
           case "openFile":
@@ -453,17 +462,17 @@ export function TargetDetailPanel(props: TargetDetailPanelProps) {
             props.onSelectFile(action.file)
             return true
           case "stage": {
-            const f = files().find((x) => x.path === action.path)
+            const f = files().find((x) => x.path === action.path && x.group === action.group)
             if (f) void runOp(() => stagePaths(props.root, pathsOf(f)))
             return true
           }
           case "unstage": {
-            const f = files().find((x) => x.path === action.path)
+            const f = files().find((x) => x.path === action.path && x.group === action.group)
             if (f) void runOp(() => unstagePaths(props.root, pathsOf(f)))
             return true
           }
           case "discard": {
-            const f = files().find((x) => x.path === action.path)
+            const f = files().find((x) => x.path === action.path && x.group === action.group)
             if (f) askDiscard(f)
             return true
           }
@@ -545,7 +554,12 @@ export function TargetDetailPanel(props: TargetDetailPanelProps) {
                 ? `${snapBase()?.slice(0, 7)}..${snapHead()?.slice(0, 7)}`
                 : (snapTitle() ?? "…")}
           </span>
-          <button type="button" class="btn btn-quiet" aria-label="닫기" {...act({ type: "back" })}>
+          <button
+            type="button"
+            class="btn btn-quiet"
+            aria-label="닫기"
+            onClick={() => props.onClose()}
+          >
             ✕
           </button>
         </div>

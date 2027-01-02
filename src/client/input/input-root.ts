@@ -32,6 +32,8 @@ export function attachInputRoot(root: HTMLElement, opts: InputRootOptions): () =
   const clickGuard = createClickGuard()
   let longPressTimer: number | null = null
   let activeGestureEl: Element | null = null
+  // gesture 를 시작한 pointerId — 다른 포인터의 이벤트를 걸러낸다
+  let activePointerId: number | null = null
 
   // iOS 에서 :active CSS 를 즉시 적용하려면 touchstart 리스너가 존재해야 한다.
   // passive:true 로 등록해 스크롤 성능에 영향을 주지 않는다.
@@ -77,6 +79,17 @@ export function attachInputRoot(root: HTMLElement, opts: InputRootOptions): () =
     return null
   }
 
+  // data-longpress-act 탐색 — 롱프레스 타이머에서만 쓴다; onClick 은 절대 읽지 않는다
+  function longActAncestor(el: Element | null): string | null {
+    let cur = el
+    while (cur && cur !== root) {
+      const v = cur.getAttribute("data-longpress-act")
+      if (v) return v
+      cur = cur.parentElement
+    }
+    return null
+  }
+
   // ── click 위임 ────────────────────────────────────────────────────────────
   function onClickCapture(e: Event) {
     // 성공한 제스처 뒤의 click 을 삼킨다 — 롱프레스 후 row 열림 방지
@@ -101,7 +114,6 @@ export function attachInputRoot(root: HTMLElement, opts: InputRootOptions): () =
   function onPointerDown(e: PointerEvent) {
     clearLongPressTimer()
     clickGuard.pointerDown()
-    activeGestureEl = null
 
     if (isFormField(e.target as Element)) return
     // 마우스 드래그는 텍스트 선택 — touch/pen 만 제스처로 인식한다
@@ -109,19 +121,29 @@ export function attachInputRoot(root: HTMLElement, opts: InputRootOptions): () =
     // iOS 왼쪽 20px: Tern/OS 뒤로가기 스와이프 영역 제외
     if (e.clientX <= 20) return
 
+    // 멀티터치: 기존 gesture 진행 중 다른 손가락이 내려오면 gesture 를 취소한다
+    if (activeGestureEl !== null && e.pointerId !== activePointerId) {
+      tracker.cancel()
+      activeGestureEl = null
+      activePointerId = null
+      return
+    }
+
     const gestureEl = gestureAncestor(e.target as Element)
     if (!gestureEl) return
     activeGestureEl = gestureEl
+    activePointerId = e.pointerId
 
-    tracker.down({ x: e.clientX, y: e.clientY, t: e.timeStamp }, e.pointerType)
+    tracker.down({ x: e.clientX, y: e.clientY, t: e.timeStamp }, e.pointerType, e.pointerId)
 
     // 롱프레스: diff gutter(data-gesture="long-press") 에만 적용한다.
     // 코드 본문에서는 기본 텍스트 선택 동작이 유지된다.
+    // data-longpress-act 만 읽는다 — 일반 click 위임은 이 속성을 모른다
     if (gestureEl.getAttribute("data-gesture") === "long-press") {
       longPressTimer = window.setTimeout(() => {
         if (tracker.isLongPress(performance.now())) {
           clickGuard.arm()
-          const raw = actAncestor(e.target as Element)
+          const raw = longActAncestor(e.target as Element)
           const action = parseAct(raw)
           if (action) opts.dispatch()(action)
         }
@@ -131,15 +153,20 @@ export function attachInputRoot(root: HTMLElement, opts: InputRootOptions): () =
 
   function onPointerMove(e: PointerEvent) {
     if (!activeGestureEl) return
-    tracker.move({ x: e.clientX, y: e.clientY, t: e.timeStamp })
+    // 추적 중인 포인터가 아니면 무시한다
+    if (e.pointerId !== activePointerId) return
+    tracker.move({ x: e.clientX, y: e.clientY, t: e.timeStamp }, e.pointerId)
   }
 
   function onPointerUp(e: PointerEvent) {
     clearLongPressTimer()
     if (!activeGestureEl) return
+    // 추적 중인 포인터가 아니면 무시한다
+    if (e.pointerId !== activePointerId) return
     const gestureAttr = activeGestureEl.getAttribute("data-gesture")
-    const result = tracker.up({ x: e.clientX, y: e.clientY, t: e.timeStamp })
+    const result = tracker.up({ x: e.clientX, y: e.clientY, t: e.timeStamp }, e.pointerId)
     activeGestureEl = null
+    activePointerId = null
 
     if (
       (result.kind === "swipe-left" || result.kind === "swipe-right") &&
@@ -156,6 +183,7 @@ export function attachInputRoot(root: HTMLElement, opts: InputRootOptions): () =
     clearLongPressTimer()
     tracker.cancel()
     activeGestureEl = null
+    activePointerId = null
   }
 
   // ── keydown ───────────────────────────────────────────────────────────────

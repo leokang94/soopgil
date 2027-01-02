@@ -120,11 +120,11 @@ function CommitCells(props: {
   hollow: boolean // 작업 트리 행 → 점선 circle
   geo: Geo
 }) {
-  const { nodeY, avatarR, laneW } = props.geo
+  // props.geo 를 구조분해하지 않는다 — geo 가 바뀌면 JSX 전체가 반응형으로 갱신돼야 한다
   return (
     <>
       {props.cells.map((cell, i) => {
-        const cx = i * laneW + laneW / 2
+        const cx = i * props.geo.laneW + props.geo.laneW / 2
         const color = laneColor(cell.color)
 
         // 세로 passthrough 선
@@ -134,7 +134,7 @@ function CommitCells(props: {
               x1={cx}
               y1={0}
               x2={cx}
-              y2={nodeY}
+              y2={props.geo.nodeY}
               style={{ stroke: color }}
               stroke-width={STROKE}
             />
@@ -156,15 +156,15 @@ function CommitCells(props: {
                   x1={cx}
                   y1={0}
                   x2={cx}
-                  y2={nodeY - avatarR + 1}
+                  y2={props.geo.nodeY - props.geo.avatarR}
                   style={{ stroke: stubColor }}
                   stroke-width={STROKE}
                 />
               )}
               <circle
                 cx={cx}
-                cy={nodeY}
-                r={avatarR - 1}
+                cy={props.geo.nodeY}
+                r={props.geo.avatarR - 1}
                 fill="none"
                 style={{ stroke: color }}
                 stroke-width={STROKE}
@@ -183,12 +183,12 @@ function CommitCells(props: {
                   x1={cx}
                   y1={0}
                   x2={cx}
-                  y2={nodeY - MERGE_R - 1}
+                  y2={props.geo.nodeY - MERGE_R - 1}
                   style={{ stroke: stubColor }}
                   stroke-width={STROKE}
                 />
               )}
-              <circle cx={cx} cy={nodeY} r={MERGE_R} style={{ fill: color }} />
+              <circle cx={cx} cy={props.geo.nodeY} r={MERGE_R} style={{ fill: color }} />
             </>
           )
         }
@@ -199,7 +199,7 @@ function CommitCells(props: {
             x1={cx}
             y1={0}
             x2={cx}
-            y2={nodeY - avatarR + 1}
+            y2={props.geo.nodeY - props.geo.avatarR + 1}
             style={{ stroke: stubColor }}
             stroke-width={STROKE}
           />
@@ -259,24 +259,23 @@ function RowSvg(props: {
   hasRefs: boolean // ref 가 있으면 ref 열 → node 1px 연결선을 그린다
   geo: Geo
 }) {
-  const { laneW, nodeY, rowH } = props.geo
-  const svgW = () => Math.max(props.graphWidth, 1) * laneW
+  // props.geo 를 구조분해하지 않는다 — geo 가 바뀌면 JSX 가 반응형으로 갱신돼야 한다
 
   return (
     <svg
       aria-hidden="true"
-      width={svgW()}
-      height={rowH}
-      style={{ display: "block", width: "100%", height: `${rowH}px` }}
+      width={Math.max(props.graphWidth, 1) * props.geo.laneW}
+      height={props.geo.rowH}
+      style={{ display: "block", width: "100%", height: `${props.geo.rowH}px` }}
     >
       <ConnectorCells cells={props.row.connector} geo={props.geo} />
       {/* ref-to-node 연결선: node circle 뒤에 그려 node 가 선 끝을 덮는다 */}
       {props.hasRefs && (
         <line
           x1={0}
-          y1={nodeY}
-          x2={props.row.col * laneW + laneW / 2}
-          y2={nodeY}
+          y1={props.geo.nodeY}
+          x2={props.row.col * props.geo.laneW + props.geo.laneW / 2}
+          y2={props.geo.nodeY}
           style={{ stroke: laneColor(props.row.color) }}
           stroke-width={1}
         />
@@ -338,10 +337,34 @@ function RowContent(props: {
 
   const date = shortDate(c.commitDate)
 
-  // 좁은 화면(≤640px): 두 줄 레이아웃
-  // 첫 줄: 커밋 제목 / 둘째 줄: ref chips · 작성자 · 날짜 · SHA
-  if (props.isNarrow) {
-    return (
+  // props.isNarrow 변경을 추적하는 Show 로 두 레이아웃을 전환한다
+  // if/early-return 은 컴포넌트 초기값으로 고정되므로 반응형이 아니다
+  return (
+    <Show
+      when={props.isNarrow}
+      fallback={
+        <>
+          <div class="gl-subject-col">
+            {/* 좁은 화면에서만 표시 — wide 에서는 ref 열이 담당 */}
+            <RefChips class="gl-inline-chips" refs={c.refs} color={props.commitColor} />
+            <span class="gl-subject" title={c.subject}>
+              {c.subject}
+            </span>
+          </div>
+          <div class="gl-author-col">
+            <span class="gl-author">{c.author}</span>
+          </div>
+          <div class="gl-date-col">
+            <span class="gl-date num" title={date.title}>
+              {date.text}
+            </span>
+          </div>
+          <div class="gl-sha-col">
+            <span class="gl-hash mono">{c.shortHash}</span>
+          </div>
+        </>
+      }
+    >
       <div class="gl-narrow-content">
         <span class="gl-subject" title={c.subject}>
           {c.subject}
@@ -359,30 +382,7 @@ function RowContent(props: {
           <span class="gl-hash mono">{c.shortHash}</span>
         </div>
       </div>
-    )
-  }
-
-  return (
-    <>
-      <div class="gl-subject-col">
-        {/* 좁은 화면에서만 표시 — wide 에서는 ref 열이 담당 */}
-        <RefChips class="gl-inline-chips" refs={c.refs} color={props.commitColor} />
-        <span class="gl-subject" title={c.subject}>
-          {c.subject}
-        </span>
-      </div>
-      <div class="gl-author-col">
-        <span class="gl-author">{c.author}</span>
-      </div>
-      <div class="gl-date-col">
-        <span class="gl-date num" title={date.title}>
-          {date.text}
-        </span>
-      </div>
-      <div class="gl-sha-col">
-        <span class="gl-hash mono">{c.shortHash}</span>
-      </div>
-    </>
+    </Show>
   )
 }
 
@@ -448,10 +448,10 @@ export function GraphList(props: GraphListProps) {
   const [hasFocus, setHasFocus] = createSignal(false)
 
   // 행 높이를 반응형으로 계산한다.
-  // IS_COARSE + narrow(≤640px) 조합으로 결정 — CSS 의 @container 와 맞춰야 한다.
+  // isNarrow(≤640px)면 터치·데스크톱 모두 두 줄 행 — RowContent 의 Show 조건과 일치시킨다.
   // 넓은 뷰포트로 돌아오면 한 줄 행으로 되돌아가므로 가상화 계산이 자동으로 갱신된다.
   const geo = createMemo<Geo>(() => {
-    if (IS_COARSE && props.isNarrow) return makeGeo(52) // 좁은 터치: 두 줄 행
+    if (props.isNarrow) return makeGeo(52) // 좁은 화면: 두 줄 행(터치·데스크톱 모두)
     if (IS_COARSE) return makeGeo(36) // 넓은 터치: 단일 행
     return makeGeo(28) // 데스크톱
   })
@@ -656,6 +656,9 @@ export function GraphList(props: GraphListProps) {
                             style={{
                               left: `${r().col * geo().laneW + (geo().laneW - geo().avatarD) / 2}px`,
                               top: `${geo().nodeY - geo().avatarR}px`,
+                              // inline-flex strut 이 box 를 수직으로 늘리지 않도록 정확한 정사각형을 강제한다
+                              width: `${geo().avatarD}px`,
+                              height: `${geo().avatarD}px`,
                             }}
                           >
                             <Avatar

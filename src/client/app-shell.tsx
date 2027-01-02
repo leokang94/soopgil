@@ -121,11 +121,12 @@ export function App() {
     return g.rows[idx]?.hash ?? null
   })
 
-  // pane 이 보여 줄 대상 — CLI 고정 대상이 우선, 그 다음 graph 선택, 마지막으로 URL 복원 sel
-  // graph 에 없는 hash 도 URL 에서 복원하면 pane 이 열린다 (Changes 는 rev 로 로드하므로)
+  // pane 이 보여 줄 대상 — CLI 고정 대상이 우선, 그 다음 URL 복원 pending sel, 마지막으로 graph 선택
+  // pendingNavSel 이 있으면 selectedHash() 보다 우선한다 — graph 밖 커밋도 pane 이 열린다.
+  // 사용자가 graph 에서 새 커밋을 고르면 pendingNavSel 이 명시적으로 해제된다.
   const changesTarget = createMemo((): ChangesTarget | null => {
     if (fixedTarget) return fixedTarget
-    const hash = selectedHash() ?? pendingNavSel()
+    const hash = pendingNavSel() ?? selectedHash()
     if (!hash) return null
     return hash === UNCOMMITTED ? { kind: "working" } : { kind: "commit", rev: hash }
   })
@@ -316,9 +317,9 @@ export function App() {
   // ── URL 내비게이션 헬퍼 ────────────────────────────────────────────────────
   // fixedTarget(CLI 모드)에서는 URL nav 를 쓰지 않는다 — view/rev/range/target/t/root 는 그대로 보존한다.
 
-  // 현재 선택 커밋 sel 값 — UNCOMMITTED 포함
+  // 현재 선택 커밋 sel 값 — UNCOMMITTED 포함. pendingNavSel 이 우선이다(changesTarget 과 일치)
   function currentSel(): string | null {
-    return selectedHash() ?? pendingNavSel()
+    return pendingNavSel() ?? selectedHash()
   }
 
   function pushNavState(nav: NavState) {
@@ -342,12 +343,15 @@ export function App() {
   // URL 에서 내비게이션 상태를 복원한다 — popstate 와 초기 로드 양쪽에서 호출한다
   function applyNavFromURL() {
     if (fixedTarget) return // CLI 고정 대상은 URL nav 를 쓰지 않는다
+    // changesTarget 변경 effect 가 복원된 mode 를 덮어쓰지 않도록 flag 를 세운다
+    _skipPaneModeReset = true
     const nav = parseNav(window.location.search)
     switch (nav.kind) {
       case "graph":
         setPendingNavSel(null)
         setPaneOpen(false)
         setShowGraph(true)
+        _skipPaneModeReset = false // graph 복원은 reset 이 없으므로 즉시 해제
         break
       case "detail": {
         const g = graph()
@@ -359,6 +363,8 @@ export function App() {
           // graph 에 없으면 pending 으로 대상을 고정한다
           setPendingNavSel(nav.sel)
         }
+        // detail 복원 시 graph 를 항상 보여 준다 — diff 에서 뒤로가기 시 graph 가 사라지는 문제 수정
+        setShowGraph(true)
         setPaneMode("detail")
         setPaneInitialFileId(null)
         setPaneOpen(true)
@@ -373,8 +379,10 @@ export function App() {
         } else {
           setPendingNavSel(nav.sel)
         }
-        // file 파라미터는 파일 경로 — ChangesView 가 경로로 매칭한다
-        setPaneInitialFileId(nav.file)
+        // group + file 로 full id 를 재조립 — group 없는 구 URL 은 경로만 전달해 path fallback 유지
+        const fileId =
+          nav.group !== null && nav.file !== null ? `${nav.group}:${nav.file}` : nav.file
+        setPaneInitialFileId(fileId)
         setPaneMode("diff")
         setShowGraph(false)
         setPaneOpen(true)
@@ -422,13 +430,22 @@ export function App() {
       setPaneOpen(true)
       if (initNav.kind === "diff") {
         setShowGraph(false)
-        setPaneInitialFileId(initNav.file)
+        // group + file 로 full id 를 재조립 — group 없는 구 URL 은 path fallback 유지
+        const fileId =
+          initNav.group !== null && initNav.file !== null
+            ? `${initNav.group}:${initNav.file}`
+            : initNav.file
+        setPaneInitialFileId(fileId)
       }
       // sel 은 그래프 로드 후 적용한다 — loadSnapshot 완료 effect 에서 처리한다
       setPendingNavSel(initNav.sel)
     }
-    // 현재 URL 에 soopgilDepth 가 없으면 replaceState 로 초기 depth 를 기록한다
-    if (typeof history.state?.soopgilDepth !== "number") {
+    // soopgilDepth 가 있으면 모듈 변수를 복원한다 — 없으면 replaceState 로 초기 depth 를 기록한다.
+    // 새로고침 후 appPushDepth 가 0 으로 초기화되면 뒤로가기가 history.back() 대신 replaceState 를 써
+    // 이전 항목이 중복 추가될 수 있다.
+    if (typeof history.state?.soopgilDepth === "number") {
+      appPushDepth = history.state.soopgilDepth
+    } else {
       history.replaceState({ soopgilDepth: 0 }, "", window.location.href)
     }
   }
@@ -439,34 +456,46 @@ export function App() {
 
   // ── pane 모드 조작 ─────────────────────────────────────────────────────────
 
+  // URL 복원(applyNavFromURL) 중에 true — changesTarget 변경 effect 가 mode 리셋을 건너뛴다.
+  // 복원된 mode 를 새 커밋 선택과 동일하게 초기화하지 않도록 한다.
+  let _skipPaneModeReset = false
+
   // 새 commit/대상을 고르면 항상 detail 에서 시작한다.
-  // pendingNavSel → selectedHash 전환 시 같은 rev 가 새 객체로 오는 경우를 걸러낸다.
-  // 객체 참조 비교만 하면 URL 복원 시에도 mode 가 리셋돼 diff 로 돌아올 수 없다.
+  // URL 복원 중(_skipPaneModeReset)이면 리셋을 건너뛴다 — applyNavFromURL 이 이미 mode 를 설정했다.
   createEffect(
     () => changesTarget(),
     (next, prev) => {
       if (prev === undefined || prev === null) return
       const revOf = (t: typeof next) => (!t ? null : t.kind === "commit" ? t.rev : t.kind)
       if (revOf(next) === revOf(prev)) return
+      if (_skipPaneModeReset) {
+        _skipPaneModeReset = false
+        return
+      }
       setPaneMode("detail")
       setPaneInitialFileId(null)
       if (!fixedTarget) setShowGraph(true)
     },
   )
 
+  // ✕ 버튼 — history 뒤로가기 없이 pane 만 닫는다. URL 을 graph 상태로 replaceState 한다.
+  // (Esc·‹ 는 `back` 액션으로 goBack 을 호출해 history.back() 을 쓴다.)
   function handlePaneClose() {
-    setShowGraph(true)
     setPendingNavSel(null)
+    setShowGraph(true)
     if (!fixedTarget) {
       setPaneOpen(false)
-      goBack({ kind: "graph" })
+      replaceNavState({ kind: "graph" })
     }
   }
 
-  // 서버의 file ID 는 "${group}:${path}" — URL 에는 경로만 남긴다
-  function fileIdPath(fileId: string): string {
-    const colonIdx = fileId.indexOf(":")
-    return colonIdx >= 0 ? fileId.slice(colonIdx + 1) : fileId
+  // 서버의 file ID 는 "${group}:${path}" — group 과 path 를 분리해 URL 파라미터에 따로 저장한다.
+  // 구 URL(file 만 있고 group 없음)은 path-only fallback 으로 계속 동작한다.
+  function fileIdParts(fileId: string): { file: string; group: string | null } {
+    const c = fileId.indexOf(":")
+    return c >= 0
+      ? { group: fileId.slice(0, c), file: fileId.slice(c + 1) }
+      : { group: null, file: fileId }
   }
 
   function handleSelectFile(fileId: string) {
@@ -475,7 +504,7 @@ export function App() {
     setShowGraph(false)
     if (!fixedTarget) {
       const sel = currentSel()
-      if (sel) pushNavState({ kind: "diff", sel, file: fileIdPath(fileId) })
+      if (sel) pushNavState({ kind: "diff", sel, ...fileIdParts(fileId) })
     }
   }
 
@@ -483,7 +512,20 @@ export function App() {
   function handleShownFile(fileId: string) {
     if (fixedTarget || paneMode() !== "diff") return
     const sel = currentSel()
-    if (sel) replaceNavState({ kind: "diff", sel, file: fileIdPath(fileId) })
+    if (sel) replaceNavState({ kind: "diff", sel, ...fileIdParts(fileId) })
+  }
+
+  // graph 커서 인덱스를 설정하고 pendingNavSel 을 해제한다.
+  // pane 이 열려 있으면 URL 의 sel 도 교체한다(replaceState — keystroke 마다 쌓지 않는다).
+  function applyGraphSelect(idx: number) {
+    const g = graph()
+    if (!g) return
+    setCursorIdx(idx)
+    setPendingNavSel(null)
+    if (!fixedTarget && paneOpen()) {
+      const hash = g.rows[idx]?.hash
+      if (hash) replaceNavState({ kind: "detail", sel: hash })
+    }
   }
 
   function handleSelectHash(hash: string) {
@@ -491,7 +533,7 @@ export function App() {
     if (!g) return
     const idx = g.rows.findIndex((r) => r.hash === hash)
     if (idx >= 0) {
-      setCursorIdx(idx)
+      applyGraphSelect(idx)
       setPaneInitialFileId(null)
     }
   }
@@ -499,8 +541,9 @@ export function App() {
   function handleBackToDetail() {
     setPaneMode("detail")
     setPaneInitialFileId(null)
+    // fixedTarget 포함 항상 graph 를 표시한다 — detail 복귀 시 side-by-side 레이아웃이 살아난다
+    setShowGraph(true)
     if (!fixedTarget) {
-      setShowGraph(true)
       const sel = currentSel()
       if (sel) goBack({ kind: "detail", sel })
     }
@@ -551,7 +594,7 @@ export function App() {
     const startIdx = matches.findIndex((i) => i >= cursor)
     const idx = Math.max(startIdx, 0)
     setSearchMatchIdx(idx)
-    setCursorIdx(matches[idx] ?? cursor)
+    applyGraphSelect(matches[idx] ?? cursor)
   }
 
   function clearSearch() {
@@ -567,7 +610,7 @@ export function App() {
     const newIdx = stepMatch(matches.length, searchMatchIdx(), step)
     setSearchMatchIdx(newIdx)
     const rowIdx = matches[newIdx]
-    if (rowIdx != null) setCursorIdx(rowIdx)
+    if (rowIdx != null) applyGraphSelect(rowIdx)
   }
 
   // ── 브랜치 picker / selection ───────────────────────────────────────────────
@@ -625,11 +668,21 @@ export function App() {
   }
 
   // ── 포커스 스코프 ──────────────────────────────────────────────────────────
+  // pane 열림 여부와 함께 실제 포커스 위치를 확인한다.
+  // 그래프 패널에 포커스가 있으면 detail pane 이 열려 있어도 graph 스코프를 반환한다.
 
   function getKeyScope(): KeyScope {
     if (settingsOpen() || pickerState().visible) return "picker"
     if (paneOpen() && paneMode() === "diff") return "diff"
-    if (paneOpen()) return "detail"
+    if (paneOpen()) {
+      // 그래프 패널(.app-graph-pane)에 포커스가 있으면 graph 스코프로 처리한다
+      const focused = document.activeElement
+      if (focused && appRootRef) {
+        const graphPane = appRootRef.querySelector(".app-graph-pane")
+        if (graphPane?.contains(focused)) return "graph"
+      }
+      return "detail"
+    }
     return "graph"
   }
 
@@ -650,6 +703,7 @@ export function App() {
             if (!g) return true
             const idx = g.rows.findIndex((r) => r.hash === action.rev)
             if (idx >= 0) setCursorIdx(idx)
+            if (idx >= 0) setPendingNavSel(null) // 사용자가 graph 에서 선택 — pending 해제
             setPaneOpen(true)
             if (!fixedTarget) {
               const hash = idx >= 0 ? action.rev : selectedHash()
@@ -660,6 +714,7 @@ export function App() {
           case "openSelected": {
             // Enter — 포커스된 커밋을 열어 detail pane 을 연다
             if (cursorIdx() < 0) return true
+            setPendingNavSel(null)
             setPaneOpen(true)
             if (!fixedTarget) {
               const hash = selectedHash()
@@ -671,13 +726,8 @@ export function App() {
             const g = graph()
             if (!g) return true
             const next = Math.max(0, Math.min(g.rows.length - 1, cursorIdx() + action.delta))
-            setCursorIdx(next)
-            // j/k 로 커서 이동 시 pane 이 열려 있으면 URL 을 replaceState 로 갱신한다.
-            // pushState 를 쓰면 keystroke 마다 history 가 쌓여 뒤로가기가 오래 걸린다.
-            if (!fixedTarget && paneOpen()) {
-              const hash = g.rows[next]?.hash
-              if (hash) replaceNavState({ kind: "detail", sel: hash })
-            }
+            // applyGraphSelect: pendingNavSel 해제 + pane 열림 시 URL replaceState
+            applyGraphSelect(next)
             return true
           }
           case "back":
@@ -695,16 +745,21 @@ export function App() {
               clearSearch()
               return true
             }
-            // diff 모드에서 뒤로 → detail 로
-            if (paneOpen() && paneMode() === "diff" && !fixedTarget) {
+            // diff 모드에서 뒤로 → detail 로 (fixedTarget 포함)
+            if (paneOpen() && paneMode() === "diff") {
               handleBackToDetail()
               return true
             }
-            // pane 닫기
+            // pane 닫기 — Esc·‹ 는 history.back() 으로 이동한다(✕ 의 replaceState 와 구분)
             if (paneOpen() && !fixedTarget) {
-              handlePaneClose()
+              setPendingNavSel(null)
+              setPaneOpen(false)
+              setShowGraph(true)
+              goBack({ kind: "graph" })
               return true
             }
+            // fixedTarget detail 모드에서 Esc → graph 를 보여 준다(pane 은 유지)
+            if (paneOpen()) setShowGraph(true)
             return true
           case "openSheet":
             // 모바일 메뉴가 열려 있으면 함께 닫는다
@@ -725,11 +780,11 @@ export function App() {
             void applyFocusToggle()
             return true
           case "cursorFirst":
-            setCursorIdx(0)
+            applyGraphSelect(0)
             return true
           case "cursorLast": {
             const g = graph()
-            if (g) setCursorIdx(g.rows.length - 1)
+            if (g) applyGraphSelect(g.rows.length - 1)
             return true
           }
           case "copySearchMatch":
@@ -1073,6 +1128,7 @@ export function App() {
                     onCommitMsgChange={setCommitMsg}
                     isNarrow={isMobile()}
                     onShownFileChange={handleShownFile}
+                    isOverlayOpen={() => settingsOpen() || pickerState().visible}
                   />
                 </div>
               </Show>

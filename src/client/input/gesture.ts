@@ -24,12 +24,12 @@ export const LONG_PRESS_SLOP = 10 // 롱프레스 허용 이동 거리 (px)
 export const EDGE_IGNORE_X = 20 // iOS 뒤로가기 스와이프 제외 영역 (px)
 
 export interface GestureTracker {
-  // 포인터 다운 — 초기 샘플을 기록한다
-  down(sample: PointerSample, pointerType: string): void
-  // 포인터 이동 — 샘플을 추가한다
-  move(sample: PointerSample): void
-  // 포인터 업 — 최종 제스처를 판정해 반환한다
-  up(sample: PointerSample): GestureResult
+  // 포인터 다운 — 초기 샘플을 기록한다. pointerId 가 있으면 멀티터치 감지에 사용한다
+  down(sample: PointerSample, pointerType: string, pointerId?: number): void
+  // 포인터 이동 — 샘플을 추가한다. pointerId 가 다르면 무시한다
+  move(sample: PointerSample, pointerId?: number): void
+  // 포인터 업 — 최종 제스처를 판정해 반환한다. pointerId 가 다르면 none 을 반환한다
+  up(sample: PointerSample, pointerId?: number): GestureResult
   // 포인터 캔슬 — 브라우저가 스크롤 등으로 제스처를 가져갔다 → none 으로 취소
   cancel(): GestureResult
   // 롱프레스 타이머 만료 여부를 외부에서 주입받아 판정한다
@@ -41,33 +41,54 @@ export function createGestureTracker(): GestureTracker {
   let latest: PointerSample | null = null
   let pointerType = ""
   let cancelled = false
+  let activePointerId: number | null = null
 
   function reset() {
     start = null
     latest = null
     pointerType = ""
     cancelled = false
+    activePointerId = null
   }
 
   return {
-    down(sample, pt) {
+    down(sample, pt, pointerId) {
+      // 기존 gesture 진행 중 다른 손가락이 내려오면 멀티터치 — cancelled 로 표시
+      if (
+        start !== null &&
+        pointerId !== undefined &&
+        activePointerId !== null &&
+        pointerId !== activePointerId
+      ) {
+        cancelled = true
+        return
+      }
       // iOS·Tern 뒤로가기 스와이프 영역은 무시한다
       if (pt === "touch" && sample.x <= EDGE_IGNORE_X) {
         cancelled = true
         start = sample
         latest = sample
         pointerType = pt
+        if (pointerId !== undefined) activePointerId = pointerId
         return
       }
       start = sample
       latest = sample
       pointerType = pt
       cancelled = false
+      if (pointerId !== undefined) activePointerId = pointerId
     },
-    move(sample) {
+    move(sample, pointerId) {
+      // 추적 중인 포인터가 아니면 무시한다
+      if (pointerId !== undefined && activePointerId !== null && pointerId !== activePointerId)
+        return
       latest = sample
     },
-    up(sample): GestureResult {
+    up(sample, pointerId): GestureResult {
+      // 추적 중인 포인터가 아니면 무시한다
+      if (pointerId !== undefined && activePointerId !== null && pointerId !== activePointerId) {
+        return { kind: "none" }
+      }
       latest = sample
       if (!start) return { kind: "none" }
       if (cancelled) {

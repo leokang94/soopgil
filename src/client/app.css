@@ -391,6 +391,11 @@
 .gl-node-avatar {
   position: absolute;
   pointer-events: none;
+  /* width/height 은 graph-list.tsx 에서 avatarD 로 인라인 설정 — 정확한 정사각형 보장.
+     inline strut 이 box 를 수직으로 늘리지 않도록 font-size·line-height 를 0 으로 둔다.
+     ring 은 안쪽 avatar 의 outline 이라 overflow 를 자르면 사라진다 */
+  font-size: 0;
+  line-height: 0;
 }
 
 /* ── 열 — subject / author / date / sha ── */
@@ -542,7 +547,7 @@
   padding: 0;
   background: color-mix(in oklch, var(--bg) 60%, transparent);
   width: 100vw;
-  height: 100vh;
+  height: 100dvh;
   max-width: unset;
   max-height: unset;
   border: none;
@@ -936,7 +941,28 @@
     width: 100%;
     max-height: 85dvh;
     padding: var(--sp-3);
+    /* 하단 버튼이 safe-area 밖으로 밀리지 않도록 */
+    padding-bottom: calc(var(--sp-3) + env(safe-area-inset-bottom, 0px));
     border-radius: var(--r-2) var(--r-2) 0 0;
+    /* 목록이 내부에서 스크롤되고 footer 가 항상 보이도록 */
+    overflow: hidden;
+  }
+
+  /* 목록이 flex 공간을 채우고 내부에서 스크롤되게 — 60vh 고정 해제 */
+  .picker-list {
+    flex: 1;
+    min-height: 0;
+    max-height: unset;
+  }
+
+  /* Apply·Cancel 버튼이 항상 시트 하단에 고정 */
+  .picker-footer {
+    flex-shrink: 0;
+  }
+
+  /* iOS Safari 에서 16px 미만 input 은 자동 확대됨 — 방지 */
+  .picker-filter-input {
+    font-size: 1rem;
   }
 
   .picker-scrim {
@@ -1000,5 +1026,28 @@
 
   .app-search-clear {
     min-height: 44px;
+  }
+
+  .app-mobile-bar .btn,
+  .bottom-sheet-header .btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* 터치 장치에서 키보드 힌트는 의미 없으므로 숨긴다 */
+  .picker-kbd-hints {
+    display: none;
+  }
+
+  /* picker 닫기 버튼 터치 대상 */
+  .picker-close-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* Cancel·Apply — 엄지로 누르는 시트 하단 버튼 */
+  .picker-footer .btn {
+    min-height: 44px;
+    padding: 0 var(--sp-4);
   }
 }

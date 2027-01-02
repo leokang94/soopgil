@@ -1,23 +1,24 @@
 // URL 내비게이션 파라미터 설계
-//   sel  — 선택된 커밋 해시 또는 "uncommitted". view/rev/range/target/t/root 와 겹치지 않는다.
-//   pane — "diff" 로 설정하면 diff 모드. 없거나 "detail" 이면 detail 모드.
-//   file — diff 모드에서 열린 파일 경로. URLSearchParams 가 인코딩한다.
-// 이 세 파라미터만 pushState/popstate 로 관리한다.
+//   sel   — 선택된 커밋 해시 또는 "uncommitted". view/rev/range/target/t/root 와 겹치지 않는다.
+//   pane  — "diff" 로 설정하면 diff 모드. 없거나 "detail" 이면 detail 모드.
+//   file  — diff 모드에서 열린 파일 경로. URLSearchParams 가 인코딩한다.
+//   group — diff 모드에서 열린 파일의 group("staged"·"unstaged" 등). file 과 함께 쓴다.
+//           없으면 경로만으로 매칭한다(구 URL 하위 호환).
+// 이 네 파라미터만 pushState/popstate 로 관리한다.
 // 나머지(root, t, target, view, rev, range 등)는 그대로 보존한다.
 
 export type NavState =
   | { kind: "graph" }
   | { kind: "detail"; sel: string }
-  | { kind: "diff"; sel: string; file: string | null }
+  | { kind: "diff"; sel: string; file: string | null; group: string | null }
 
 export function parseNav(search: string): NavState {
   const p = new URLSearchParams(search)
   const sel = p.get("sel")
   const pane = p.get("pane")
   const file = p.get("file")
-
   if (!sel) return { kind: "graph" }
-  if (pane === "diff") return { kind: "diff", sel, file }
+  if (pane === "diff") return { kind: "diff", sel, file, group: p.get("group") }
   return { kind: "detail", sel }
 }
 
@@ -29,6 +30,7 @@ export function navToSearch(current: string, next: NavState): string {
   p.delete("sel")
   p.delete("pane")
   p.delete("file")
+  p.delete("group")
 
   switch (next.kind) {
     case "graph":
@@ -40,6 +42,7 @@ export function navToSearch(current: string, next: NavState): string {
       p.set("sel", next.sel)
       p.set("pane", "diff")
       if (next.file !== null) p.set("file", next.file)
+      if (next.group !== null) p.set("group", next.group)
       break
   }
 

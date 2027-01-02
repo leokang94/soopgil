@@ -10,9 +10,9 @@ export type Action =
   | { type: "stepHunk"; delta: 1 | -1 } // hunk 간 이동 — ] / [
   | { type: "back" } // 뒤로 — Esc·‹·✕
   | { type: "lineAction"; file: string; line: number; side: "old" | "new" } // 롱프레스·c
-  | { type: "stage"; path: string }
-  | { type: "unstage"; path: string }
-  | { type: "discard"; path: string }
+  | { type: "stage"; path: string; group: string }
+  | { type: "unstage"; path: string; group: string }
+  | { type: "discard"; path: string; group: string }
   | { type: "copy"; text: string; label?: string } // label 이 있으면 toast 에 쓴다
   | { type: "openSheet"; sheet: "files" | "review" | "branches" | "settings" }
   | { type: "openDiffSearch" } // diff 내 / 검색 열기
@@ -35,6 +35,12 @@ export type Action =
 // 요소가 의도를 선언하고, 핸들러가 parseAct 로 읽어 dispatch 에 넘긴다.
 export function act(action: Action): { "data-act": string } {
   return { "data-act": JSON.stringify(action) }
+}
+
+// data-longpress-act 값은 JSON — longAct() 만이 만들고 input-root 가 롱프레스 타이머에서만 읽는다.
+// 일반 click 위임(onClick)은 이 속성을 읽지 않으므로 클릭으로는 액션이 발동하지 않는다.
+export function longAct(action: Action): { "data-longpress-act": string } {
+  return { "data-longpress-act": JSON.stringify(action) }
 }
 
 // data-act 문자열을 Action 으로 파싱한다. 알 수 없는 타입이면 null 을 반환한다.

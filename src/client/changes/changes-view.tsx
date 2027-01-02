@@ -108,6 +108,8 @@ export interface ChangesViewProps {
   readonly isNarrow: boolean
   // 보이는 파일이 바뀔 때마다(j/k·swipe·목록) 알린다 — App 이 URL 의 file 을 맞춰 새로고침·공유가 지금 파일을 연다
   readonly onShownFileChange?: (fileId: string) => void
+  // Settings·branches picker 같은 최상위 overlay 가 열린 동안 true — back 을 소비하지 않아 overlay 가 먼저 닫힌다
+  readonly isOverlayOpen?: () => boolean
 }
 
 interface PatchState {
@@ -678,6 +680,8 @@ export function ChangesView(props: ChangesViewProps) {
             return true
           case "lineAction": {
             // 롱프레스 gutter 셀의 파일·줄 번호로 해당 diff row 를 찾아 comment 열기
+            // 롱프레스 도중 파일이 바뀌었으면 이전 파일의 액션이므로 무시한다
+            if (action.file !== current()?.path) return true
             const r = rows().find(
               (row) =>
                 (action.side === "old" && row.oldLine === action.line) ||
@@ -687,17 +691,17 @@ export function ChangesView(props: ChangesViewProps) {
             return true
           }
           case "stage": {
-            const f = files().find((x) => x.path === action.path)
+            const f = files().find((x) => x.path === action.path && x.group === action.group)
             if (f) void stage(f)
             return true
           }
           case "unstage": {
-            const f = files().find((x) => x.path === action.path)
+            const f = files().find((x) => x.path === action.path && x.group === action.group)
             if (f) void unstage(f)
             return true
           }
           case "discard": {
-            const f = files().find((x) => x.path === action.path)
+            const f = files().find((x) => x.path === action.path && x.group === action.group)
             if (f) askDiscard(f)
             return true
           }
@@ -712,6 +716,17 @@ export function ChangesView(props: ChangesViewProps) {
               .then(() => props.toast(`복사됨: ${action.label ?? action.text.slice(0, 50)}`))
             return true
           case "back":
+            // 최상위 overlay(Settings·picker)가 열린 동안은 소비하지 않는다 — 앱 핸들러가 먼저 닫는다
+            if (props.isOverlayOpen?.()) return false
+            // 모바일 sheet 가 열려 있으면 먼저 닫는다
+            if (filesSheetOpen()) {
+              setFilesSheetOpen(false)
+              return true
+            }
+            if (reviewSheetOpen()) {
+              setReviewSheetOpen(false)
+              return true
+            }
             // diff 내 검색이나 선택 상태를 먼저 비운다. 없으면 앱 핸들러로 위임한다.
             if (query()) {
               setQuery("")

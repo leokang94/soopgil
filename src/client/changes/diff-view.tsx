@@ -26,7 +26,7 @@ import {
   type Selection,
   selectionLastRowId,
 } from "../../shared/review.ts"
-import { act } from "../input/actions.ts"
+import { longAct } from "../input/actions.ts"
 
 export const LINE_H = 20
 const OVERSCAN_PX = 400
@@ -427,8 +427,14 @@ export function DiffView(props: DiffViewProps) {
     const delta = scrollAnchorDelta(offsets(), changes, top)
     setRowHeights(next)
     if (delta !== 0) {
-      container.scrollTop = top + delta
-      setScrollTop(container.scrollTop)
+      // setRowHeights 가 DOM 에 반영된 뒤 scrollTop 을 적용해야 한다.
+      // queueMicrotask 로 Solid 의 spacer 높이 갱신이 끝날 때까지 기다리고,
+      // container.scrollHeight 읽기로 브라우저 레이아웃을 강제해 새 scrollHeight 로 클램프한다.
+      queueMicrotask(() => {
+        void container.scrollHeight // 브라우저가 새 spacer 높이를 레이아웃에 반영하도록 강제
+        container.scrollTop = top + delta
+        setScrollTop(container.scrollTop)
+      })
     }
   })
   onCleanup(() => rowRO.disconnect())
@@ -436,8 +442,20 @@ export function DiffView(props: DiffViewProps) {
   // 폭·모드·파일·줄 바꿈이 바뀌면 지난 실측은 맞지 않는다 — 비우고 그려진 행을 다시 잰다
   // (observe 는 처음 한 번 바로 알려 준다)
   function remeasure() {
+    // 초기화 전 읽던 위치(최상단 행 + 행 내 오프셋)를 저장한다.
+    // 모든 행이 LINE_H 로 돌아간 뒤에도 같은 위치로 복원할 수 있다.
+    const prevOffsets = offsets()
+    const prevTop = container.scrollTop
+    const anchorIdx = indexAtScrollTop(prevOffsets, prevTop)
+    const anchorOffset = prevTop - (prevOffsets[anchorIdx] ?? 0)
+
     setRowHeights(new Map())
     setCodeCols(null)
+    // setter 호출 뒤 offsets() 는 모두 LINE_H 기반으로 동기 재계산됐다.
+    const restoredTop = (offsets()[anchorIdx] ?? 0) + anchorOffset
+    container.scrollTop = restoredTop
+    setScrollTop(container.scrollTop)
+
     rowRO.disconnect()
     if (props.wrap) for (const el of rowEls.keys()) rowRO.observe(el)
   }
@@ -464,13 +482,14 @@ export function DiffView(props: DiffViewProps) {
   // ── 행 렌더러 ─────────────────────────────────────────────────────────────
 
   const lineNumber = (row: DiffRow, n: number | null, side: "old" | "new") => {
-    // 항상 보이는 gutter 셀에 롱프레스 제스처를 붙인다.
+    // 롱프레스 전용 속성 — 일반 click 위임은 읽지 않고, input-root 의 롱프레스 타이머만 읽는다.
+    // 클릭·Shift+클릭은 onClick 에서만 선택을 처리하고 composer 를 열지 않는다.
     // -webkit-touch-callout: none 은 changes.css 의 .ln 규칙에서 설정한다.
     const lp =
       n !== null && props.currentFilePath
         ? {
             "data-gesture": "long-press",
-            ...act({ type: "lineAction", file: props.currentFilePath, line: n, side }),
+            ...longAct({ type: "lineAction", file: props.currentFilePath, line: n, side }),
           }
         : {}
     return (

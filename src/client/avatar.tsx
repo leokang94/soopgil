@@ -39,7 +39,7 @@ export function Avatar(props: AvatarProps) {
         width: px,
         height: px,
         "border-radius": "50%",
-        display: "inline-flex",
+        display: "flex",
         "align-items": "center",
         "justify-content": "center",
         "font-size": fz,

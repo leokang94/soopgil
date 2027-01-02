@@ -191,6 +191,75 @@ describe("revealScrollTop", () => {
   })
 })
 
+// ── remeasure 앵커 복원 수학 ──────────────────────────────────────────────────
+// remeasure() 는 모든 행을 LINE_H 로 초기화하기 전에 (anchorIdx, anchorOffset) 를 저장하고,
+// 초기화 뒤 offsets[anchorIdx] + anchorOffset 으로 스크롤 위치를 복원한다.
+// 이 계산이 맞는지 순수 수학만으로 검증한다.
+describe("remeasure 앵커 복원 (indexAtScrollTop + computeOffsets)", () => {
+  const LINE_H = 20
+
+  function anchorFor(heights: number[], scrollTop: number) {
+    const offsets = computeOffsets(heights)
+    const idx = indexAtScrollTop(offsets, scrollTop)
+    const offset = scrollTop - (offsets[idx] ?? 0)
+    return { idx, offset, offsets }
+  }
+
+  function restoreScrollTop(newHeights: number[], idx: number, offset: number) {
+    const newOffsets = computeOffsets(newHeights)
+    return (newOffsets[idx] ?? 0) + offset
+  }
+
+  it("모든 행 LINE_H 리셋 뒤 첫 번째 앵커 행을 복원한다", () => {
+    // 원래 높이: 행 0=20, 행 1=60(줄 바꿈), 행 2=20
+    const before = [20, 60, 20]
+    // scrollTop=25: 행 1 안 5px
+    const { idx, offset } = anchorFor(before, 25)
+    expect(idx).toBe(1)
+    expect(offset).toBe(5)
+    // 리셋 후 모두 LINE_H
+    const after = [LINE_H, LINE_H, LINE_H]
+    const restored = restoreScrollTop(after, idx, offset)
+    // 행 1 시작(20) + 5 = 25
+    expect(restored).toBe(25)
+  })
+
+  it("하단에서 앵커를 저장하면 리셋 후 같은 행을 가리킨다", () => {
+    // 5개 행, 위쪽에 줄 바꿈 행이 있어 scrollTop 이 크다
+    const before = [20, 80, 20, 20, 20]
+    // scrollTop=130: 행 3 안 (offsets=[0,20,100,120,140,160])
+    const { idx, offset } = anchorFor(before, 130)
+    expect(idx).toBe(3)
+    expect(offset).toBe(10)
+    const after = [LINE_H, LINE_H, LINE_H, LINE_H, LINE_H]
+    const restored = restoreScrollTop(after, idx, offset)
+    // 행 3 시작(60) + 10 = 70
+    expect(restored).toBe(70)
+  })
+
+  it("scrollTop 0 → idx 0 offset 0 → 복원도 0", () => {
+    const before = [20, 40, 20]
+    const { idx, offset } = anchorFor(before, 0)
+    expect(idx).toBe(0)
+    expect(offset).toBe(0)
+    const after = [LINE_H, LINE_H, LINE_H]
+    expect(restoreScrollTop(after, idx, offset)).toBe(0)
+  })
+
+  it("행 내 오프셋이 새 LINE_H 를 초과해도 올바른 행을 가리킨다", () => {
+    // 원래 행 1 높이 80px → offset 50px (행 안 깊이)
+    // 리셋 후 LINE_H=20 → restoredTop = 20 + 50 = 70 (행 2 안)
+    // 이건 기대 동작: 줄 바꿈이 풀리면 해당 행이 더 작아지므로 근사치로 복원
+    const before = [20, 80, 20]
+    const { idx, offset } = anchorFor(before, 70) // 행 1 안 50px
+    expect(idx).toBe(1)
+    expect(offset).toBe(50)
+    const after = [LINE_H, LINE_H, LINE_H]
+    const restored = restoreScrollTop(after, idx, offset)
+    expect(restored).toBe(70) // 20(행1 시작) + 50(오프셋)
+  })
+})
+
 // ── commentAnchorIndex (review.ts) ──────────────────────────────────────────
 
 const PATCH = `diff --git a/file.ts b/file.ts

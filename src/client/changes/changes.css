@@ -690,6 +690,16 @@
   }
 }
 
+/* coarse-pointer(터치) 에서는 선택 여부와 관계없이 항상 + 버튼을 표시한다.
+   hover:none 규칙보다 뒤에 와서 덮어쓴다. */
+@media (pointer: coarse) {
+  .dl .dl-plus,
+  .dh .dl-plus {
+    display: flex;
+    opacity: 0.9;
+  }
+}
+
 /* ── 모바일: narrow diff 레이아웃 ── */
 
 /* narrow 에서 사이드바를 flow 에서 제거하고 bottom sheet 로 대체한다 */
@@ -739,8 +749,8 @@
   border-top: 1px solid var(--border);
   background: var(--surface);
   flex-shrink: 0;
-  /* 가로 swipe 로 파일을 넘기는 자리 — 브라우저가 pan 으로 가져가지 않게 한다 */
-  touch-action: none;
+  /* 가로 swipe 로 파일을 넘기는 자리 — 가로 pan 은 막고 세로 pan 과 pinch-zoom 은 허용한다 */
+  touch-action: pan-y pinch-zoom;
 }
 
 @media (max-width: 640px) {
@@ -782,7 +792,7 @@
   border-radius: 7px;
   background: var(--accent);
   color: var(--accent-fg);
-  font-size: 9px;
+  font-size: var(--fs-1);
   font-weight: 700;
   display: flex;
   align-items: center;

@@ -72,7 +72,7 @@ export function FileList(props: FileListProps) {
                 type="button"
                 class="btn"
                 disabled={props.busy}
-                {...act({ type: "stage", path: f.path })}
+                {...act({ type: "stage", path: f.path, group: f.group })}
               >
                 Stage
               </button>
@@ -82,7 +82,7 @@ export function FileList(props: FileListProps) {
                 type="button"
                 class="btn"
                 disabled={props.busy}
-                {...act({ type: "unstage", path: f.path })}
+                {...act({ type: "unstage", path: f.path, group: f.group })}
               >
                 Unstage
               </button>
@@ -92,7 +92,7 @@ export function FileList(props: FileListProps) {
                 type="button"
                 class="btn btn-danger"
                 disabled={props.busy}
-                {...act({ type: "discard", path: f.path })}
+                {...act({ type: "discard", path: f.path, group: f.group })}
               >
                 Discard
               </button>

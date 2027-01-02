@@ -178,3 +178,45 @@ describe("createClickGuard — 제스처 뒤 click 삼키기", () => {
     expect(g.takeClick()).toBe(false)
   })
 })
+
+describe("gesture: 멀티터치 pointerId 추적", () => {
+  test("두 번째 손가락 down: 기존 gesture 를 cancelled 로 표시해 up 이 none 을 반환한다", () => {
+    const g = createGestureTracker()
+    g.down(sample(100, 200, 0), "touch", 1)
+    // 두 번째 손가락이 내려옴
+    g.down(sample(300, 200, 50), "touch", 2)
+    // 첫 손가락이 올라옴 — swipe 거리지만 취소됐으므로 none
+    const r = g.up(sample(100 + SWIPE_MIN_X + 10, 200, 300), 1)
+    expect(r.kind).toBe("none")
+  })
+
+  test("같은 pointerId 의 down 은 gesture 를 취소하지 않는다", () => {
+    const g = createGestureTracker()
+    g.down(sample(100, 200, 0), "touch", 1)
+    // 같은 pointerId 로 다시 down (재클릭)
+    g.down(sample(100, 200, 10), "touch", 1)
+    const r = g.up(sample(100 + SWIPE_MIN_X + 10, 200, 200), 1)
+    expect(r.kind).toBe("swipe-right")
+  })
+
+  test("다른 pointerId 의 up 은 무시한다 — gesture 는 첫 손가락 up 에서만 판정된다", () => {
+    const g = createGestureTracker()
+    g.down(sample(100, 200, 0), "touch", 1)
+    // 두 번째 손가락이 먼저 올라와도 gesture 에 영향 없음
+    const r1 = g.up(sample(300, 200, 100), 2)
+    expect(r1.kind).toBe("none")
+    // 첫 손가락이 올라오면 정상 판정
+    const r2 = g.up(sample(100 + SWIPE_MIN_X + 10, 200, 200), 1)
+    expect(r2.kind).toBe("swipe-right")
+  })
+
+  test("pointerId 없이 두 번째 down: 하위 호환 — 취소하지 않는다", () => {
+    const g = createGestureTracker()
+    g.down(sample(100, 200, 0), "touch")
+    // pointerId 없이 다시 down — 기존 코드처럼 동작
+    g.down(sample(300, 200, 100), "touch")
+    // up 은 last start 기준으로 판정 (두 번째 down 이 start 를 덮어씀)
+    const r = g.up(sample(300, 200, 500))
+    expect(r.kind).toBe("tap") // slop 이하, 단거리
+  })
+})

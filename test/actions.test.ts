@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { type Action, act, parseAct } from "../src/client/input/actions.ts"
+import { type Action, act, longAct, parseAct } from "../src/client/input/actions.ts"
 
 describe("actions: round-trip", () => {
   const cases: Action[] = [
@@ -12,9 +12,9 @@ describe("actions: round-trip", () => {
     { type: "back" },
     { type: "lineAction", file: "src/bar.ts", line: 42, side: "new" },
     { type: "lineAction", file: "src/bar.ts", line: 1, side: "old" },
-    { type: "stage", path: "src/baz.ts" },
-    { type: "unstage", path: "src/baz.ts" },
-    { type: "discard", path: "src/baz.ts" },
+    { type: "stage", path: "src/baz.ts", group: "staged" },
+    { type: "unstage", path: "src/baz.ts", group: "staged" },
+    { type: "discard", path: "src/baz.ts", group: "unstaged" },
     { type: "copy", text: "hello world" },
     { type: "copy", text: "abc123", label: "abc" },
     { type: "openSheet", sheet: "files" },
@@ -39,6 +39,7 @@ describe("actions: round-trip", () => {
     { type: "stepSearchMatch", delta: -1 },
     { type: "cursorFirst" },
     { type: "cursorLast" },
+    { type: "copySearchMatch" },
   ]
 
   for (const action of cases) {
@@ -89,5 +90,19 @@ describe("actions: parseAct edge cases", () => {
   test("copy text with special chars round-trips", () => {
     const action: Action = { type: "copy", text: 'hello "world" & <more>' }
     expect(parseAct(act(action)["data-act"])).toEqual(action)
+  })
+})
+
+describe("actions: longAct", () => {
+  test("longAct 는 data-longpress-act 속성을 반환한다", () => {
+    const action: Action = { type: "lineAction", file: "src/bar.ts", line: 42, side: "new" }
+    const props = longAct(action)
+    expect(typeof props["data-longpress-act"]).toBe("string")
+    expect(parseAct(props["data-longpress-act"])).toEqual(action)
+    // longAct 는 data-act 를 포함하지 않는다 — click 위임이 읽지 않도록
+    expect("data-act" in props).toBe(false)
+    // act() 는 data-longpress-act 를 포함하지 않는다
+    const actProps = act(action)
+    expect("data-longpress-act" in actProps).toBe(false)
   })
 })
