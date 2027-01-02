@@ -7,7 +7,7 @@
   margin: 0;
   padding: 0;
   width: 100vw;
-  height: 100vh;
+  height: 100dvh;
   max-width: unset;
   max-height: unset;
   border: none;
@@ -19,7 +19,7 @@
 
 .settings-panel {
   width: min(560px, calc(100vw - 2 * var(--sp-6)));
-  max-height: calc(100vh - 2 * var(--sp-6));
+  max-height: calc(100dvh - 2 * var(--sp-6));
   overflow-y: auto;
   padding: var(--sp-4);
   display: flex;
@@ -106,4 +106,21 @@
 }
 .settings-spacer {
   flex: 1;
+}
+
+/* ≤640px: 설정을 바텀 시트로 표시한다 */
+@media (max-width: 640px) {
+  .settings-scrim {
+    align-items: flex-end;
+    justify-content: stretch;
+    background: oklch(0 0 0 / 0.5);
+  }
+
+  .settings-panel {
+    width: 100%;
+    max-width: unset;
+    max-height: 85dvh;
+    border-radius: var(--r-2) var(--r-2) 0 0;
+    padding-bottom: calc(var(--sp-4) + env(safe-area-inset-bottom, 0px));
+  }
 }

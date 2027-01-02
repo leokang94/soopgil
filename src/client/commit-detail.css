@@ -275,3 +275,35 @@
   outline: 1px solid var(--accent);
   outline-offset: -1px;
 }
+
+/* ── 모바일 전용 액션 바 — top bar 가 닫기를 대신하므로 SHA 복사만 넣는다 */
+.cd-mobile-actions {
+  display: flex;
+  gap: var(--sp-1);
+  padding: var(--sp-1) var(--sp-2);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+/* ── pointer: coarse: 최소 타깃 44px ── */
+@media (pointer: coarse) {
+  .cd-header .btn,
+  .td-header .btn,
+  .cd-mobile-actions .btn {
+    min-height: 44px;
+    padding: 0 var(--sp-2);
+  }
+}
+
+/* ── narrow ≤640px ── */
+@media (max-width: 640px) {
+  .cd-wrap {
+    width: 100%;
+    flex: 1;
+  }
+  /* input/select: iOS 자동 확대 방지 */
+  .td-commit .field,
+  .td-commit textarea.field {
+    font-size: max(16px, var(--fs-2));
+  }
+}

@@ -1,5 +1,5 @@
 // Changes view — 파일 목록·diff·작업 트리 조작(M4)·review(M5).
-// 키 입력은 이 pane 안에서 끝낸다: graph 의 전역 키(j/k/b/f …)와 겹치지 않게 propagation 을 막는다
+// 키 입력은 keymap + dispatch hub 로 처리한다 — input-root 가 #app 에서 위임받아 hub 에 넘긴다.
 import type { Effect } from "effect"
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import type {
@@ -48,11 +48,14 @@ import {
   stagePaths,
   unstagePaths,
 } from "../api.ts"
+import { type Action, act } from "../input/actions.ts"
+import { useDispatch } from "../input/dispatch.ts"
 import { DiffView, type HunkAction, type InlineComment } from "./diff-view.tsx"
 import { type FileGroup, FileList, type FilesMode } from "./file-list.tsx"
 import "./changes.css"
 
 const MODE_KEY = "soopgil.diffMode"
+const WRAP_KEY = "soopgil.wrapLines"
 // 파일 목록이 diff 위로 쌓이는 폭(changes.css 의 @container 720px)에서는 split 의 두 절반이 코드를 담지 못한다 —
 // 그 동안만 저장된 선택과 관계없이 unified 로 그린다. 넓은 화면의 기존 동작은 바꾸지 않는다
 const SPLIT_MIN_WIDTH = 720
@@ -101,6 +104,12 @@ export interface ChangesViewProps {
   // App 이 소유하는 작업 트리 commit 초안 — detail ↔ diff 모드 전환에서 유지된다
   readonly commitMsg: () => string
   readonly onCommitMsgChange: (msg: string) => void
+  // ≤640px 모바일 레이아웃 여부 — bottom bar·bottom sheet·hint 숨김 등을 제어한다
+  readonly isNarrow: boolean
+  // 보이는 파일이 바뀔 때마다(j/k·swipe·목록) 알린다 — App 이 URL 의 file 을 맞춰 새로고침·공유가 지금 파일을 연다
+  readonly onShownFileChange?: (fileId: string) => void
+  // Settings·branches picker 같은 최상위 overlay 가 열린 동안 true — back 을 소비하지 않아 overlay 가 먼저 닫힌다
+  readonly isOverlayOpen?: () => boolean
 }
 
 interface PatchState {
@@ -128,7 +137,6 @@ function groupFiles(files: readonly ChangeFile[]) {
 
 export function ChangesView(props: ChangesViewProps) {
   let pane!: HTMLDivElement
-  let diffEl: HTMLDivElement | undefined
   let searchInput: HTMLInputElement | undefined
   let commentInput: HTMLTextAreaElement | undefined
 
@@ -136,6 +144,9 @@ export function ChangesView(props: ChangesViewProps) {
   const [error, setError] = createSignal<string | null>(null)
   const [busy, setBusy] = createSignal(false)
   const [selectedId, setSelectedId] = createSignal<string | null>(null)
+  createEffect(selectedId, (id) => {
+    if (id) props.onShownFileChange?.(id)
+  })
   const [patch, setPatch] = createSignal<PatchState | null>(null)
   const [full, setFull] = createSignal<ReadonlyMap<number, DiffRow> | null>(null)
   const [expand, setExpand] = createSignal<ReadonlyMap<string, Expand>>(new Map())
@@ -175,6 +186,13 @@ export function ChangesView(props: ChangesViewProps) {
   const [cvWidth, setCvWidth] = createSignal(800)
   // 좁은 뷰에서 사이드바 접기
   const [sideCollapsed, setSideCollapsed] = createSignal(false)
+  // 모바일 bottom sheet 상태
+  const [filesSheetOpen, setFilesSheetOpen] = createSignal(false)
+  const [reviewSheetOpen, setReviewSheetOpen] = createSignal(false)
+  // 긴 줄 줄 바꿈 — 기본 off(지금까지의 가로 스크롤), 화면 크기와 무관하게 localStorage 로 유지
+  const [wrapLines, setWrapLines] = createSignal(localStorage.getItem(WRAP_KEY) === "on")
+  // narrow ⋯ 메뉴 열림 상태
+  const [mobileMenuOpen, setMobileMenuOpen] = createSignal(false)
 
   // 초기 모드를 config 에서 한 번 읽는다 — 이후 변경은 세션 메모리에만 남는다
   void runFetch(fetchClientConfig()).then((result) => {
@@ -282,11 +300,13 @@ export function ChangesView(props: ChangesViewProps) {
     setSnap(result.data)
     // Solid 2 의 setter 는 flush 전까지 memo 에 반영되지 않으므로 받은 데이터로 바로 순서를 만든다
     const list = displayOrder(result.data.files)
-    // group 이동(stage 후 등)에도 path 로 따라간다. initialFileId 는 prev 가 전혀 없을 때만 쓴다
+    // group 이동(stage 후 등)에도 path 로 따라간다.
+    // initialFileId 는 prev 가 전혀 없을 때만 쓴다 — ID 매칭 실패 시 경로로도 시도한다 (URL 복원)
     const keep =
       list.find((f) => f.id === prev?.id) ??
       list.find((f) => f.path === prev?.path) ??
       list.find((f) => !!props.initialFileId && f.id === props.initialFileId) ??
+      list.find((f) => !!props.initialFileId && f.path === props.initialFileId) ??
       list[0]
     setSelectedId(keep?.id ?? null)
   }
@@ -355,7 +375,7 @@ export function ChangesView(props: ChangesViewProps) {
 
   // ── 조작 ───────────────────────────────────────────────────────────────────
 
-  async function act(label: string, run: () => Effect.Effect<unknown, ApiError>) {
+  async function runOp(label: string, run: () => Effect.Effect<unknown, ApiError>) {
     setBusy(true)
     const result = await runFetch(run())
     setBusy(false)
@@ -367,8 +387,8 @@ export function ChangesView(props: ChangesViewProps) {
     return true
   }
 
-  const stage = (f: ChangeFile) => act("Stage", () => stagePaths(props.root, pathsOf(f)))
-  const unstage = (f: ChangeFile) => act("Unstage", () => unstagePaths(props.root, pathsOf(f)))
+  const stage = (f: ChangeFile) => runOp("Stage", () => stagePaths(props.root, pathsOf(f)))
+  const unstage = (f: ChangeFile) => runOp("Unstage", () => unstagePaths(props.root, pathsOf(f)))
   function askDiscard(f: ChangeFile) {
     setConfirm({
       title: `Discard ${f.path}?`,
@@ -379,7 +399,7 @@ export function ChangesView(props: ChangesViewProps) {
             ? "index 와 작업 트리의 변경을 모두 HEAD 로 되돌립니다. 이 파일의 unstaged 수정도 함께 사라집니다. 되돌릴 수 없습니다."
             : "작업 트리의 변경을 버립니다. 되돌릴 수 없습니다.",
       run: async () => {
-        await act("Discard", () =>
+        await runOp("Discard", () =>
           discardFiles(props.root, [
             {
               path: f.path,
@@ -402,7 +422,7 @@ export function ChangesView(props: ChangesViewProps) {
         {
           label: "Stage hunk",
           run: () =>
-            void act("Stage hunk", () => applyPatch(props.root, hunkPatch(p.patch, hunk), false)),
+            void runOp("Stage hunk", () => applyPatch(props.root, hunkPatch(p.patch, hunk), false)),
         },
       ]
     }
@@ -411,7 +431,9 @@ export function ChangesView(props: ChangesViewProps) {
         {
           label: "Unstage hunk",
           run: () =>
-            void act("Unstage hunk", () => applyPatch(props.root, hunkPatch(p.patch, hunk), true)),
+            void runOp("Unstage hunk", () =>
+              applyPatch(props.root, hunkPatch(p.patch, hunk), true),
+            ),
         },
       ]
     }
@@ -422,7 +444,7 @@ export function ChangesView(props: ChangesViewProps) {
 
   async function doCommit() {
     if (!props.commitMsg().trim() || stagedCount() === 0) return
-    if (await act("Commit", () => commitIndex(props.root, props.commitMsg()))) {
+    if (await runOp("Commit", () => commitIndex(props.root, props.commitMsg()))) {
       props.onCommitMsgChange("")
       props.toast("Committed")
     }
@@ -588,96 +610,167 @@ export function ChangesView(props: ChangesViewProps) {
     if (next) setSelectedId(next.id)
   }
 
+  // DiffView 가 알려 주는 뷰포트 맨 위 행 — 줄 바꿈·블록으로 행 높이가 제각각이라 scrollTop 으로는 셀 수 없다
+  let topRowId: string | null = null
+
   function moveHunk(dir: 1 | -1) {
-    if (!diffEl) return
     const list = rows()
-    const top = Math.floor(diffEl.scrollTop / 20)
+    const top = Math.max(
+      0,
+      list.findIndex((r) => r.id === topRowId),
+    )
     const hunks = list.flatMap((r, i) => (r.kind === "hunk" ? [i] : []))
-    // split 에서는 행 index 가 달라지지만 hunk 행은 양쪽 모두 1 행이라 근사로 충분하다
     const target = dir > 0 ? hunks.find((i) => i > top) : hunks.findLast((i) => i < top)
     const row = target === undefined ? undefined : list[target]
     if (row) setReveal({ rowId: row.id, n: Date.now() })
   }
-
-  function onKeyDown(e: KeyboardEvent) {
-    e.stopPropagation()
-    if (e.isComposing || e.keyCode === 229) return
-    const tag = (e.target as HTMLElement).tagName
-    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return
-    const mod = e.metaKey || e.ctrlKey
-    if (mod || e.altKey) return
-    switch (e.key) {
-      case "j":
-      case "ArrowDown":
-        moveFile(1)
-        break
-      case "k":
-      case "ArrowUp":
-        moveFile(-1)
-        break
-      case "]":
-        moveHunk(1)
-        break
-      case "[":
-        moveHunk(-1)
-        break
-      case "u": {
-        if (splitBlocked()) {
-          props.toast(
-            `Split 은 ${SPLIT_MIN_WIDTH}px 이상에서 쓸 수 있다 (지금 ${Math.round(cvWidth())}px)`,
-          )
-          break
+  // ── dispatch hub 핸들러 등록 ────────────────────────────────────────────────
+  // ChangesView 가 마운트된 동안 diff 스코프 액션을 처리한다. LIFO 순서로 앱 핸들러보다 먼저 실행된다.
+  const hub = useDispatch()
+  createEffect(
+    () => null,
+    () => {
+      const unregister = hub.register((action: Action): boolean => {
+        switch (action.type) {
+          case "stepFile":
+            moveFile(action.delta)
+            return true
+          case "stepHunk":
+            moveHunk(action.delta)
+            return true
+          case "openDiffSearch":
+            setSearchOpen(true)
+            queueMicrotask(() => searchInput?.focus())
+            return true
+          case "stepDiffMatch":
+            step(action.delta)
+            return true
+          case "toggleDiffMode": {
+            if (splitBlocked()) {
+              props.toast(
+                `Split 은 ${SPLIT_MIN_WIDTH}px 이상에서 쓸 수 있다 (지금 ${Math.round(cvWidth())}px)`,
+              )
+              return true
+            }
+            const next = mode() === "unified" ? "split" : "unified"
+            setMode(next)
+            localStorage.setItem(MODE_KEY, next)
+            return true
+          }
+          case "toggleWrap": {
+            const next = !wrapLines()
+            setWrapLines(next)
+            localStorage.setItem(WRAP_KEY, next ? "on" : "off")
+            setMobileMenuOpen(false)
+            return true
+          }
+          case "toggleExpand":
+            props.onToggleExpand?.()
+            return true
+          case "openEditorFile":
+            openFile()
+            setMobileMenuOpen(false)
+            return true
+          case "commentLine":
+            openComment(false)
+            return true
+          case "commentFile":
+            openComment(true)
+            setMobileMenuOpen(false)
+            return true
+          case "lineAction": {
+            // 롱프레스 gutter 셀의 파일·줄 번호로 해당 diff row 를 찾아 comment 열기
+            // 롱프레스 도중 파일이 바뀌었으면 이전 파일의 액션이므로 무시한다
+            if (action.file !== current()?.path) return true
+            const r = rows().find(
+              (row) =>
+                (action.side === "old" && row.oldLine === action.line) ||
+                (action.side === "new" && row.newLine === action.line),
+            )
+            if (r) onPlusClick(r.id, false)
+            return true
+          }
+          case "stage": {
+            const f = files().find((x) => x.path === action.path && x.group === action.group)
+            if (f) void stage(f)
+            return true
+          }
+          case "unstage": {
+            const f = files().find((x) => x.path === action.path && x.group === action.group)
+            if (f) void unstage(f)
+            return true
+          }
+          case "discard": {
+            const f = files().find((x) => x.path === action.path && x.group === action.group)
+            if (f) askDiscard(f)
+            return true
+          }
+          case "openFile":
+            // 파일 목록 행 클릭 — 파일 선택 + bottom sheet 닫기
+            setSelectedId(action.file)
+            setFilesSheetOpen(false)
+            return true
+          case "copy":
+            void navigator.clipboard
+              .writeText(action.text)
+              .then(() => props.toast(`복사됨: ${action.label ?? action.text.slice(0, 50)}`))
+            return true
+          case "back":
+            // 최상위 overlay(Settings·picker)가 열린 동안은 소비하지 않는다 — 앱 핸들러가 먼저 닫는다
+            if (props.isOverlayOpen?.()) return false
+            // 모바일 sheet 가 열려 있으면 먼저 닫는다
+            if (filesSheetOpen()) {
+              setFilesSheetOpen(false)
+              return true
+            }
+            if (reviewSheetOpen()) {
+              setReviewSheetOpen(false)
+              return true
+            }
+            // diff 내 검색이나 선택 상태를 먼저 비운다. 없으면 앱 핸들러로 위임한다.
+            if (query()) {
+              setQuery("")
+              setSearchOpen(false)
+              return true
+            }
+            if (sel()) {
+              setSel(null)
+              return true
+            }
+            return false
+          // files/review 시트는 ChangesView 로컬 상태 — 여기서 처리
+          case "openSheet":
+            if (action.sheet === "files") {
+              setFilesSheetOpen(true)
+              return true
+            }
+            if (action.sheet === "review") {
+              setReviewSheetOpen(true)
+              return true
+            }
+            // branches/settings 는 앱 핸들러로 위임
+            return false
+          // 아래 타입은 앱 핸들러가 처리한다 — false 로 위임
+          case "openCommit":
+          case "openSelected":
+          case "moveCursor":
+          case "openSearch":
+          case "stepSearchMatch":
+          case "cycleAppearance":
+          case "focusToggle":
+          case "cursorFirst":
+          case "cursorLast":
+          case "copySearchMatch":
+            return false
         }
-        const next = mode() === "unified" ? "split" : "unified"
-        setMode(next)
-        localStorage.setItem(MODE_KEY, next)
-        break
-      }
-      case "/":
-        setSearchOpen(true)
-        queueMicrotask(() => searchInput?.focus())
-        break
-      case "n":
-        step(1)
-        break
-      case "N":
-        step(-1)
-        break
-      case "c":
-        openComment(false)
-        break
-      case "C":
-        openComment(true)
-        break
-      case "o":
-        openFile()
-        break
-      case "z":
-        props.onToggleExpand?.()
-        break
-      case ",":
-        props.onOpenSettings()
-        break
-      case "t":
-        props.onCycleAppearance()
-        break
-      case "Escape":
-        if (query()) {
-          setQuery("")
-          setSearchOpen(false)
-        } else if (sel()) setSel(null)
-        // diff 모드에서 Esc → detail 로 돌아간다. onBack 없으면 기존대로 닫는다
-        else (props.onBack ?? props.onClose)()
-        break
-      default:
-        return
-    }
-    e.preventDefault()
-  }
+      })
+      onCleanup(unregister)
+    },
+  )
 
   function onSearchKey(e: KeyboardEvent) {
     e.stopPropagation()
-    if (e.isComposing || e.keyCode === 229) return
+    if (e.isComposing) return
     if (e.key === "Enter") {
       e.preventDefault()
       setQuery(e.currentTarget instanceof HTMLInputElement ? e.currentTarget.value : query())
@@ -703,7 +796,6 @@ export function ChangesView(props: ChangesViewProps) {
         // CLI 로 열렸거나 graph 에서 Enter 로 열었을 때 바로 키 입력을 받는다
         queueMicrotask(() => el.focus())
       }}
-      onKeyDown={onKeyDown}
     >
       <div class={`cv-side${sideCollapsed() ? " cv-side-collapsed" : ""}`}>
         {/* 좁은 뷰에서만 표시되는 사이드바 접기 토글 (CSS display:none → flex) */}
@@ -752,10 +844,6 @@ export function ChangesView(props: ChangesViewProps) {
           collapsed={collapsed()}
           isWorking={isWorking()}
           busy={busy()}
-          onSelect={setSelectedId}
-          onStage={(f) => void stage(f)}
-          onUnstage={(f) => void unstage(f)}
-          onDiscard={askDiscard}
           onModeChange={setFilesMode}
           onToggleDir={(groupKey, dirId) => {
             const prev = collapsed().get(groupKey) ?? new Set<string>()
@@ -842,33 +930,34 @@ export function ChangesView(props: ChangesViewProps) {
           </Show>
           <span class="grow" />
           <Show when={props.onBack}>
-            {(onBack) => (
-              <button type="button" class="btn" onClick={onBack()} title="Esc — detail 로 돌아가기">
-                ← 세부 정보
-              </button>
-            )}
+            <button
+              type="button"
+              class="btn"
+              {...act({ type: "back" })}
+              title="Esc — detail 로 돌아가기"
+            >
+              ← 세부 정보
+            </button>
           </Show>
           <button
             type="button"
             class="btn"
-            onClick={openFile}
+            {...act({ type: "openEditorFile" })}
             disabled={!current()}
             title="o — 설정한 editor 로 작업 트리의 파일을 연다"
           >
             Open
           </button>
           <Show when={props.onToggleExpand}>
-            {(toggle) => (
-              <button
-                type="button"
-                class="btn"
-                aria-pressed={props.expanded ? "true" : "false"}
-                onClick={() => toggle()()}
-                title="z"
-              >
-                {props.expanded ? "Collapse" : "Expand"}
-              </button>
-            )}
+            <button
+              type="button"
+              class="btn"
+              aria-pressed={props.expanded ? "true" : "false"}
+              {...act({ type: "toggleExpand" })}
+              title="z"
+            >
+              {props.expanded ? "Collapse" : "Expand"}
+            </button>
           </Show>
           <button
             type="button"
@@ -876,15 +965,20 @@ export function ChangesView(props: ChangesViewProps) {
             aria-pressed={effectiveMode() === "split" ? "true" : "false"}
             disabled={splitBlocked()}
             title={splitBlocked() ? `Split 은 ${SPLIT_MIN_WIDTH}px 이상에서 쓸 수 있다` : "u"}
-            onClick={() => {
-              const next = mode() === "unified" ? "split" : "unified"
-              setMode(next)
-              localStorage.setItem(MODE_KEY, next)
-            }}
+            {...act({ type: "toggleDiffMode" })}
           >
             {effectiveMode() === "unified" ? "Split" : "Unified"}
           </button>
-          <button type="button" class="btn btn-quiet" aria-label="Close" onClick={props.onClose}>
+          <button
+            type="button"
+            class="btn"
+            aria-pressed={wrapLines() ? "true" : "false"}
+            title="w — 긴 줄 줄 바꿈"
+            {...act({ type: "toggleWrap" })}
+          >
+            Wrap
+          </button>
+          <button type="button" class="btn btn-quiet" aria-label="Close" {...act({ type: "back" })}>
             ✕
           </button>
         </div>
@@ -904,10 +998,10 @@ export function ChangesView(props: ChangesViewProps) {
                 <Show when={props.onToggleExpand}>
                   <kbd>z</kbd> expand ·{" "}
                 </Show>
-                <kbd>/</kbd> search · <kbd>u</kbd> split · <kbd>]</kbd>
+                <kbd>/</kbd> search · <kbd>u</kbd> split · <kbd>w</kbd> wrap · <kbd>]</kbd>
                 <kbd>[</kbd> hunk
               </span>
-              <button type="button" class="btn" onClick={() => openComment(true)}>
+              <button type="button" class="btn" {...act({ type: "commentFile" })}>
                 Comment file
               </button>
             </div>
@@ -950,6 +1044,7 @@ export function ChangesView(props: ChangesViewProps) {
                 <DiffView
                   rows={rows()}
                   mode={effectiveMode()}
+                  wrap={wrapLines()}
                   onSelectRange={(anchor, focus) => setSel({ anchor, focus })}
                   selected={selected()}
                   matches={matches()}
@@ -958,8 +1053,8 @@ export function ChangesView(props: ChangesViewProps) {
                   onLineClick={onLineClick}
                   onExpand={onExpand}
                   reveal={reveal()}
-                  ref={(el) => {
-                    diffEl = el
+                  onTopRow={(id) => {
+                    topRowId = id
                   }}
                   inlineComments={inlineComments()}
                   composerAnchor={composerAnchorRowId_m()}
@@ -982,6 +1077,7 @@ export function ChangesView(props: ChangesViewProps) {
                     commentInput = el
                   }}
                   sel={sel()}
+                  currentFilePath={current()?.path ?? null}
                 />
               }
             >
@@ -1015,6 +1111,226 @@ export function ChangesView(props: ChangesViewProps) {
           </Show>
         </Show>
       </div>
+
+      {/* 모바일 bottom bar — ≤640px 에서만 표시 (changes.css) */}
+      <Show when={props.isNarrow}>
+        {/* 가로 swipe 로 이전·다음 파일 — diff 본문은 손가락 가로 스크롤로 긴 줄을 읽어야 해서 bar 에 둔다 */}
+        <div class="cv-bottom-bar" data-gesture="swipe-x">
+          <div class="cv-bottom-bar-nav">
+            <button
+              type="button"
+              class="btn btn-quiet"
+              aria-label="이전 파일"
+              disabled={ordered().findIndex((f) => f.id === selectedId()) <= 0}
+              {...act({ type: "stepFile", delta: -1 })}
+            >
+              ‹
+            </button>
+            <span class="cv-bottom-bar-counter">
+              {ordered().findIndex((f) => f.id === selectedId()) + 1}/{ordered().length}
+            </span>
+            <button
+              type="button"
+              class="btn btn-quiet"
+              aria-label="다음 파일"
+              disabled={ordered().findIndex((f) => f.id === selectedId()) >= ordered().length - 1}
+              {...act({ type: "stepFile", delta: 1 })}
+            >
+              ›
+            </button>
+          </div>
+          <span class="cv-bottom-bar-spacer" />
+          <button
+            type="button"
+            class="btn btn-quiet"
+            {...act({ type: "openSheet", sheet: "files" })}
+            aria-label="파일 목록 열기"
+          >
+            Files
+          </button>
+          <div class="cv-review-badge">
+            <button
+              type="button"
+              class="btn btn-quiet"
+              {...act({ type: "openSheet", sheet: "review" })}
+              aria-label="Review 열기"
+            >
+              Review
+            </button>
+            <Show when={props.queue.length > 0}>
+              <span class="cv-review-badge-count">{props.queue.length}</span>
+            </Show>
+          </div>
+          {/* ⋯ 메뉴 — narrow 에서 추가 동작(줄 바꿈, Open, Comment file) */}
+          <div class="cv-mobile-menu-wrap">
+            <button
+              type="button"
+              class="btn btn-quiet"
+              onClick={() => setMobileMenuOpen(!mobileMenuOpen())}
+              aria-label="더 보기"
+              aria-expanded={mobileMenuOpen() ? "true" : "false"}
+            >
+              ⋯
+            </button>
+            <Show when={mobileMenuOpen()}>
+              <div class="cv-mobile-menu" onMouseLeave={() => setMobileMenuOpen(false)}>
+                <button type="button" class="btn" {...act({ type: "toggleWrap" })}>
+                  {wrapLines() ? "줄 바꿈 끄기" : "줄 바꿈 켜기"}
+                </button>
+                <button
+                  type="button"
+                  class="btn"
+                  {...act({ type: "openEditorFile" })}
+                  disabled={!current()}
+                >
+                  Open
+                </button>
+                <Show when={current()}>
+                  <button type="button" class="btn" {...act({ type: "commentFile" })}>
+                    Comment file
+                  </button>
+                </Show>
+              </div>
+            </Show>
+          </div>
+        </div>
+      </Show>
+
+      {/* 파일 목록 bottom sheet */}
+      <Show when={filesSheetOpen()}>
+        <div
+          class="bottom-sheet-scrim"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setFilesSheetOpen(false)
+          }}
+        >
+          <div class="bottom-sheet">
+            <div class="bottom-sheet-handle" />
+            <div class="bottom-sheet-header">
+              <span class="bottom-sheet-title">Files</span>
+              <button
+                type="button"
+                class="btn btn-quiet"
+                aria-label="닫기"
+                onClick={() => setFilesSheetOpen(false)}
+              >
+                ✕
+              </button>
+            </div>
+            <div class="bottom-sheet-body">
+              <FileList
+                groups={groups()}
+                loaded={snap() !== null}
+                selectedId={selectedId()}
+                mode={filesMode()}
+                collapsed={collapsed()}
+                isWorking={isWorking()}
+                busy={busy()}
+                onModeChange={setFilesMode}
+                onToggleDir={(groupKey, dirId) => {
+                  const prev = collapsed().get(groupKey) ?? new Set<string>()
+                  const next = new Set(prev)
+                  if (next.has(dirId)) next.delete(dirId)
+                  else next.add(dirId)
+                  const map = new Map(collapsed())
+                  map.set(groupKey, next)
+                  setCollapsed(map)
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      </Show>
+
+      {/* Review bottom sheet */}
+      <Show when={reviewSheetOpen()}>
+        <div
+          class="bottom-sheet-scrim"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setReviewSheetOpen(false)
+          }}
+        >
+          <div class="bottom-sheet">
+            <div class="bottom-sheet-handle" />
+            <div class="bottom-sheet-header">
+              <span class="bottom-sheet-title">
+                Review <span class="num">{props.queue.length}</span>
+              </span>
+              <button
+                type="button"
+                class="btn btn-quiet"
+                aria-label="닫기"
+                onClick={() => setReviewSheetOpen(false)}
+              >
+                ✕
+              </button>
+            </div>
+            <div class="bottom-sheet-body">
+              <div class="cv-review-sheet-inner">
+                <For each={props.queue}>
+                  {(c, i) => (
+                    <div class="item">
+                      <div class="loc">
+                        <span>
+                          {c.side === "file"
+                            ? `${c.path} (file)`
+                            : `${c.path}:${c.fromLine}-${c.toLine}`}
+                        </span>
+                        <button
+                          type="button"
+                          class="btn btn-quiet"
+                          aria-label="Remove comment"
+                          onClick={() => props.setQueue(props.queue.filter((_, j) => j !== i()))}
+                        >
+                          ×
+                        </button>
+                      </div>
+                      <div class="txt">{c.text}</div>
+                    </div>
+                  )}
+                </For>
+                <div class="send">
+                  <select
+                    class="field"
+                    value={targetId()}
+                    onFocus={() => void refreshTargets()}
+                    onChange={(e) => {
+                      setTargetId(e.currentTarget.value)
+                      localStorage.setItem(TARGET_KEY, e.currentTarget.value)
+                    }}
+                    aria-label="Review target"
+                  >
+                    <For each={targetGroups()}>
+                      {([group, list]) => (
+                        <optgroup label={group}>
+                          <For each={list}>
+                            {(t) => (
+                              <option value={t.id} selected={t.id === targetId()} title={t.detail}>
+                                {t.label}
+                              </option>
+                            )}
+                          </For>
+                        </optgroup>
+                      )}
+                    </For>
+                  </select>
+                  <button
+                    type="button"
+                    class="btn btn-primary"
+                    disabled={busy() || props.queue.length === 0}
+                    onClick={() => {
+                      void send()
+                      setReviewSheetOpen(false)
+                    }}
+                  >
+                    Send
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </Show>
 
       <Show when={confirm()}>
         {(c) => (

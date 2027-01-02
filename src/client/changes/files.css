@@ -12,7 +12,12 @@
   min-height: 22px;
   white-space: nowrap;
 }
-.cv-file:hover {
+@media (hover: hover) and (pointer: fine) {
+  .cv-file:hover {
+    background: var(--surface);
+  }
+}
+.cv-file:active {
   background: var(--surface);
 }
 .cv-file.active {
@@ -103,7 +108,12 @@
   gap: var(--sp-1);
   flex: none;
 }
-.cv-file:hover .acts,
+@media (hover: hover) and (pointer: fine) {
+  .cv-file:hover .acts {
+    display: flex;
+  }
+}
+/* 선택된 파일: pointer 종류 무관하게 버튼을 항상 표시한다 */
 .cv-file.active .acts {
   display: flex;
 }
@@ -167,7 +177,12 @@
   text-align: left;
   white-space: nowrap;
 }
-.fl-dir:hover {
+@media (hover: hover) and (pointer: fine) {
+  .fl-dir:hover {
+    background: var(--surface);
+  }
+}
+.fl-dir:active {
   background: var(--surface);
 }
 .fl-chevron {

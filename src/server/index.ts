@@ -79,7 +79,7 @@ async function serveStatic(
 
   async function htmlResponse(bunFile: { text(): Promise<string> }): Promise<Response> {
     const config = await getConfig()
-    return new Response(injectTheme(await bunFile.text(), config), {
+    return new Response(injectTheme(await bunFile.text(), config, url.searchParams), {
       headers: { "Content-Type": "text/html; charset=utf-8" },
     })
   }

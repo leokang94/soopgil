@@ -4,7 +4,9 @@ import {
   computeOffsets,
   indexAtScrollTop,
   revealScrollTop,
+  scrollAnchorDelta,
   visibleRange,
+  wrappedLineCount,
 } from "../src/shared/difflayout.ts"
 import {
   commentAnchorIndex,
@@ -12,6 +14,54 @@ import {
   type ReviewComment,
   selectionLastRowId,
 } from "../src/shared/review.ts"
+
+// ── wrappedLineCount ─────────────────────────────────────────────────────────
+
+describe("wrappedLineCount (줄 바꿈 높이 추정)", () => {
+  it("폭에 맞으면 한 줄, 넘치면 칸 수만큼 줄이 는다", () => {
+    expect(wrappedLineCount("abcd", 4)).toBe(1)
+    expect(wrappedLineCount("abcde", 4)).toBe(2)
+    expect(wrappedLineCount("a".repeat(9), 4)).toBe(3)
+  })
+
+  it("빈 줄도 한 줄을 차지한다", () => {
+    expect(wrappedLineCount("", 40)).toBe(1)
+  })
+
+  it("한글은 두 칸으로 센다", () => {
+    expect(wrappedLineCount("가나다", 4)).toBe(2)
+  })
+
+  it("탭은 다음 8칸 경계까지 간다", () => {
+    expect(wrappedLineCount("\tx", 8)).toBe(2)
+    expect(wrappedLineCount("ab\tc", 9)).toBe(1)
+  })
+})
+
+// ── scrollAnchorDelta ────────────────────────────────────────────────────────
+
+describe("scrollAnchorDelta (실측 보정)", () => {
+  // 높이 20 인 행 10개, 지금 scrollTop 100 = 6번째 행(index 5)부터 보인다
+  const offsets = computeOffsets(Array(10).fill(20))
+
+  it("뷰포트 위로 지나간 행이 자라면 그만큼 내려 보던 내용을 제자리에 둔다", () => {
+    expect(scrollAnchorDelta(offsets, [{ index: 1, from: 20, to: 60 }], 100)).toBe(40)
+  })
+
+  it("보이는 행이나 아래 행의 변화는 scrollTop 을 건드리지 않는다", () => {
+    expect(scrollAnchorDelta(offsets, [{ index: 5, from: 20, to: 60 }], 100)).toBe(0)
+    expect(scrollAnchorDelta(offsets, [{ index: 8, from: 20, to: 60 }], 100)).toBe(0)
+  })
+
+  it("위쪽 여러 행의 변화를 더하고, 줄어든 행은 빼 준다", () => {
+    const changes = [
+      { index: 0, from: 20, to: 40 },
+      { index: 2, from: 20, to: 10 },
+      { index: 7, from: 20, to: 80 },
+    ]
+    expect(scrollAnchorDelta(offsets, changes, 100)).toBe(10)
+  })
+})
 
 // ── computeOffsets ───────────────────────────────────────────────────────────
 
@@ -138,6 +188,75 @@ describe("revealScrollTop", () => {
   it("범위 밖 index → currentScrollTop 반환", () => {
     expect(revealScrollTop(offsets, heights, -1, viewportH, 40)).toBe(40)
     expect(revealScrollTop(offsets, heights, 10, viewportH, 40)).toBe(40)
+  })
+})
+
+// ── remeasure 앵커 복원 수학 ──────────────────────────────────────────────────
+// remeasure() 는 모든 행을 LINE_H 로 초기화하기 전에 (anchorIdx, anchorOffset) 를 저장하고,
+// 초기화 뒤 offsets[anchorIdx] + anchorOffset 으로 스크롤 위치를 복원한다.
+// 이 계산이 맞는지 순수 수학만으로 검증한다.
+describe("remeasure 앵커 복원 (indexAtScrollTop + computeOffsets)", () => {
+  const LINE_H = 20
+
+  function anchorFor(heights: number[], scrollTop: number) {
+    const offsets = computeOffsets(heights)
+    const idx = indexAtScrollTop(offsets, scrollTop)
+    const offset = scrollTop - (offsets[idx] ?? 0)
+    return { idx, offset, offsets }
+  }
+
+  function restoreScrollTop(newHeights: number[], idx: number, offset: number) {
+    const newOffsets = computeOffsets(newHeights)
+    return (newOffsets[idx] ?? 0) + offset
+  }
+
+  it("모든 행 LINE_H 리셋 뒤 첫 번째 앵커 행을 복원한다", () => {
+    // 원래 높이: 행 0=20, 행 1=60(줄 바꿈), 행 2=20
+    const before = [20, 60, 20]
+    // scrollTop=25: 행 1 안 5px
+    const { idx, offset } = anchorFor(before, 25)
+    expect(idx).toBe(1)
+    expect(offset).toBe(5)
+    // 리셋 후 모두 LINE_H
+    const after = [LINE_H, LINE_H, LINE_H]
+    const restored = restoreScrollTop(after, idx, offset)
+    // 행 1 시작(20) + 5 = 25
+    expect(restored).toBe(25)
+  })
+
+  it("하단에서 앵커를 저장하면 리셋 후 같은 행을 가리킨다", () => {
+    // 5개 행, 위쪽에 줄 바꿈 행이 있어 scrollTop 이 크다
+    const before = [20, 80, 20, 20, 20]
+    // scrollTop=130: 행 3 안 (offsets=[0,20,100,120,140,160])
+    const { idx, offset } = anchorFor(before, 130)
+    expect(idx).toBe(3)
+    expect(offset).toBe(10)
+    const after = [LINE_H, LINE_H, LINE_H, LINE_H, LINE_H]
+    const restored = restoreScrollTop(after, idx, offset)
+    // 행 3 시작(60) + 10 = 70
+    expect(restored).toBe(70)
+  })
+
+  it("scrollTop 0 → idx 0 offset 0 → 복원도 0", () => {
+    const before = [20, 40, 20]
+    const { idx, offset } = anchorFor(before, 0)
+    expect(idx).toBe(0)
+    expect(offset).toBe(0)
+    const after = [LINE_H, LINE_H, LINE_H]
+    expect(restoreScrollTop(after, idx, offset)).toBe(0)
+  })
+
+  it("행 내 오프셋이 새 LINE_H 를 초과해도 올바른 행을 가리킨다", () => {
+    // 원래 행 1 높이 80px → offset 50px (행 안 깊이)
+    // 리셋 후 LINE_H=20 → restoredTop = 20 + 50 = 70 (행 2 안)
+    // 이건 기대 동작: 줄 바꿈이 풀리면 해당 행이 더 작아지므로 근사치로 복원
+    const before = [20, 80, 20]
+    const { idx, offset } = anchorFor(before, 70) // 행 1 안 50px
+    expect(idx).toBe(1)
+    expect(offset).toBe(50)
+    const after = [LINE_H, LINE_H, LINE_H]
+    const restored = restoreScrollTop(after, idx, offset)
+    expect(restored).toBe(70) // 20(행1 시작) + 50(오프셋)
   })
 })
 

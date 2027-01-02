@@ -272,6 +272,10 @@ body {
   font-size: var(--fs-2);
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
+  /* 더블탭 확대 대기 없이 단번에 반응한다 — pinch zoom 은 허용한다 */
+  touch-action: manipulation;
+  /* iOS tap 의 파란 플래시를 없앤다 — :active 로 직접 피드백한다 */
+  -webkit-tap-highlight-color: transparent;
 }
 button,
 input,
@@ -319,9 +323,12 @@ kbd,
   opacity: 0.45;
   cursor: default;
 }
-.btn:hover:not(:disabled) {
-  color: var(--fg);
-  background: var(--surface-2);
+/* fine pointer 전용 — sticky hover 를 coarse 에서 막는다 */
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover:not(:disabled) {
+    color: var(--fg);
+    background: var(--surface-2);
+  }
 }
 .btn:active:not(:disabled) {
   background: var(--border);
@@ -336,15 +343,19 @@ kbd,
   border-color: transparent;
   font-weight: 600;
 }
-.btn-primary:hover:not(:disabled) {
-  color: var(--accent-fg);
-  background: color-mix(in oklch, var(--accent) 88%, var(--fg));
+@media (hover: hover) and (pointer: fine) {
+  .btn-primary:hover:not(:disabled) {
+    color: var(--accent-fg);
+    background: color-mix(in oklch, var(--accent) 88%, var(--fg));
+  }
 }
 .btn-quiet {
   border-color: transparent;
 }
-.btn-danger:hover:not(:disabled) {
-  color: var(--del);
+@media (hover: hover) and (pointer: fine) {
+  .btn-danger:hover:not(:disabled) {
+    color: var(--del);
+  }
 }
 
 /* ── 입력 ── */

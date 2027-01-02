@@ -1,9 +1,12 @@
 // 파일 목록 사이드바 — Flat·Tree 두 가지 모드를 지원한다.
 // collapsed/mode 상태는 부모(ChangesView)가 들고 있어야 ordered 계산과 동기화된다.
+// 파일 선택·stage/unstage/discard 는 data-act 로 선언하고 dispatch hub 가 처리한다.
+// Tree/Flat 모드 전환과 디렉터리 접기는 로컬 UI 상태 변경이므로 콜백으로 유지한다.
 import { For, Show } from "solid-js"
 import type { ChangeFile } from "../../shared/changes.ts"
 import type { TreeNode } from "../../shared/filetree.ts"
 import { buildTree } from "../../shared/filetree.ts"
+import { act } from "../input/actions.ts"
 import "./files.css"
 
 export type FilesMode = "tree" | "flat"
@@ -24,10 +27,7 @@ export interface FileListProps {
   readonly collapsed: ReadonlyMap<string, ReadonlySet<string>>
   readonly isWorking: boolean
   readonly busy: boolean
-  readonly onSelect: (id: string) => void
-  readonly onStage: (file: ChangeFile) => void
-  readonly onUnstage: (file: ChangeFile) => void
-  readonly onDiscard: (file: ChangeFile) => void
+  // 로컬 UI 상태 변경만 콜백으로 남긴다 — 파일 선택·stage/unstage/discard 는 data-act
   readonly onModeChange: (mode: FilesMode) => void
   readonly onToggleDir: (groupKey: string, dirId: string) => void
 }
@@ -43,7 +43,7 @@ export function FileList(props: FileListProps) {
       <div
         class={["cv-file", { active: f.id === props.selectedId }]}
         style={indent > 0 ? { "--fl-indent": `${indent * 12}px` } : {}}
-        onClick={() => props.onSelect(f.id)}
+        {...act({ type: "openFile", file: f.id })}
         title={f.oldPath ? `${f.oldPath} → ${f.path}` : f.path}
       >
         <span class={`st st-${f.status}`}>{f.status}</span>
@@ -62,7 +62,9 @@ export function FileList(props: FileListProps) {
           </Show>
         </span>
         <Show when={props.isWorking}>
-          <span class="acts" onClick={(e) => e.stopPropagation()}>
+          {/* stage/unstage/discard 버튼에 data-act 를 붙이면 actAncestor 가 버튼의 data-act 를
+              가장 먼저 찾아 부모 행의 openFile 보다 우선한다 — stopPropagation 불필요 */}
+          <span class="acts">
             <Show
               when={f.group === "unstaged" || f.group === "untracked" || f.group === "conflict"}
             >
@@ -70,7 +72,7 @@ export function FileList(props: FileListProps) {
                 type="button"
                 class="btn"
                 disabled={props.busy}
-                onClick={() => props.onStage(f)}
+                {...act({ type: "stage", path: f.path, group: f.group })}
               >
                 Stage
               </button>
@@ -80,7 +82,7 @@ export function FileList(props: FileListProps) {
                 type="button"
                 class="btn"
                 disabled={props.busy}
-                onClick={() => props.onUnstage(f)}
+                {...act({ type: "unstage", path: f.path, group: f.group })}
               >
                 Unstage
               </button>
@@ -90,7 +92,7 @@ export function FileList(props: FileListProps) {
                 type="button"
                 class="btn btn-danger"
                 disabled={props.busy}
-                onClick={() => props.onDiscard(f)}
+                {...act({ type: "discard", path: f.path, group: f.group })}
               >
                 Discard
               </button>

@@ -3,7 +3,7 @@
 /* ── App 루트 ── */
 
 .app-root {
-  height: 100vh;
+  height: 100dvh;
   display: flex;
   flex-direction: column;
   background: var(--bg);
@@ -290,9 +290,11 @@
   background: transparent;
 }
 
-.gl-drag-handle:hover::after {
-  background: var(--accent);
-  opacity: 0.6;
+@media (hover: hover) and (pointer: fine) {
+  .gl-drag-handle:hover::after {
+    background: var(--accent);
+    opacity: 0.6;
+  }
 }
 
 /* ── 스크롤 container ── */
@@ -318,7 +320,12 @@
   box-sizing: border-box;
 }
 
-.gl-row:hover {
+@media (hover: hover) and (pointer: fine) {
+  .gl-row:hover {
+    background: var(--surface);
+  }
+}
+.gl-row:active {
   background: var(--surface);
 }
 
@@ -384,6 +391,11 @@
 .gl-node-avatar {
   position: absolute;
   pointer-events: none;
+  /* width/height 은 graph-list.tsx 에서 avatarD 로 인라인 설정 — 정확한 정사각형 보장.
+     inline strut 이 box 를 수직으로 늘리지 않도록 font-size·line-height 를 0 으로 둔다.
+     ring 은 안쪽 avatar 의 outline 이라 overflow 를 자르면 사라진다 */
+  font-size: 0;
+  line-height: 0;
 }
 
 /* ── 열 — subject / author / date / sha ── */
@@ -535,7 +547,7 @@
   padding: 0;
   background: color-mix(in oklch, var(--bg) 60%, transparent);
   width: 100vw;
-  height: 100vh;
+  height: 100dvh;
   max-width: unset;
   max-height: unset;
   border: none;
@@ -625,7 +637,13 @@
     color var(--dur) var(--ease-out);
 }
 
-.picker-quick-btn:hover {
+@media (hover: hover) and (pointer: fine) {
+  .picker-quick-btn:hover {
+    color: var(--fg);
+    background: color-mix(in oklch, var(--surface-2) 70%, transparent);
+  }
+}
+.picker-quick-btn:active {
   color: var(--fg);
   background: color-mix(in oklch, var(--surface-2) 70%, transparent);
 }
@@ -674,7 +692,12 @@
   cursor: pointer;
 }
 
-.picker-row:hover {
+@media (hover: hover) and (pointer: fine) {
+  .picker-row:hover {
+    background: var(--surface);
+  }
+}
+.picker-row:active {
   background: var(--surface);
 }
 
@@ -772,5 +795,259 @@
 
   .gl-inline-chips {
     display: flex;
+  }
+}
+
+/* ── 좁은 화면 2줄 행 — ≤640px + coarse 에서 JS 가 isNarrow=true 를 넘겨 렌더 */
+
+/* gl-narrow-content: subject + meta 를 세로로 배치 */
+.gl-narrow-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  padding: 0 var(--sp-2);
+  overflow: hidden;
+}
+
+/* 첫 줄: subject */
+.gl-narrow-content .gl-subject {
+  display: block;
+  font-size: var(--fs-2);
+}
+
+/* 둘째 줄: ref chips · 작성자 · 날짜 · SHA — 한 줄에 넣는다 */
+.gl-narrow-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  overflow: hidden;
+  min-width: 0;
+}
+
+/* 좁은 2줄 행의 inline chips — gl-inline-chips 기본값(display:none)을 덮는다 */
+.gl-narrow-chips {
+  display: flex;
+  flex-shrink: 0;
+}
+
+/* 좁은 행에서 ref-col 과 author/date/sha col 을 완전히 숨긴다 */
+@media (max-width: 640px) {
+  .gl-ref-col,
+  .gl-author-col,
+  .gl-date-col,
+  .gl-sha-col {
+    display: none;
+  }
+}
+
+/* ── 모바일 최상단 바 (narrow ≤640px 에서 pane 이 열릴 때) ── */
+
+.app-mobile-bar {
+  display: none;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 0 var(--sp-2);
+  /* 44px + 안전 영역 위쪽 — env() 없으면 0으로 폴백 */
+  padding-top: env(safe-area-inset-top, 0px);
+  min-height: calc(44px + env(safe-area-inset-top, 0px));
+  background: var(--header-band);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  z-index: 10;
+}
+
+.app-mobile-bar-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-2);
+  font-weight: 600;
+}
+
+/* ── 바텀 시트 (narrow ≤640px) ── */
+
+.bottom-sheet-scrim {
+  position: fixed;
+  inset: 0;
+  background: oklch(0 0 0 / 0.5);
+  z-index: 150;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.bottom-sheet {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-bottom: none;
+  border-radius: var(--r-2) var(--r-2) 0 0;
+  max-height: 85dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.bottom-sheet-handle {
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border);
+  margin: var(--sp-2) auto var(--sp-1);
+  flex-shrink: 0;
+}
+
+.bottom-sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--sp-1) var(--sp-3) var(--sp-2);
+  flex-shrink: 0;
+}
+
+.bottom-sheet-title {
+  font-weight: 700;
+  font-size: var(--fs-3);
+}
+
+.bottom-sheet-body {
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+}
+
+/* ── 뷰포트 ≤640px ── */
+
+@media (max-width: 640px) {
+  /* 모바일 헤더: search 와 app-header 를 숨기고 app-mobile-bar 를 보인다 */
+  .app-mobile-bar {
+    display: flex;
+  }
+
+  /* 그래프 단독 화면: 헤더·검색바 보임, mobile-bar 숨김 */
+  .app-root[data-graph-only="true"] .app-mobile-bar {
+    display: none;
+  }
+
+  /* picker 를 바텀 시트로 — 기존 picker-scrim 오버라이드 */
+  .picker-panel {
+    min-width: unset;
+    max-width: unset;
+    width: 100%;
+    max-height: 85dvh;
+    padding: var(--sp-3);
+    /* 하단 버튼이 safe-area 밖으로 밀리지 않도록 */
+    padding-bottom: calc(var(--sp-3) + env(safe-area-inset-bottom, 0px));
+    border-radius: var(--r-2) var(--r-2) 0 0;
+    /* 목록이 내부에서 스크롤되고 footer 가 항상 보이도록 */
+    overflow: hidden;
+  }
+
+  /* 목록이 flex 공간을 채우고 내부에서 스크롤되게 — 60vh 고정 해제 */
+  .picker-list {
+    flex: 1;
+    min-height: 0;
+    max-height: unset;
+  }
+
+  /* Apply·Cancel 버튼이 항상 시트 하단에 고정 */
+  .picker-footer {
+    flex-shrink: 0;
+  }
+
+  /* iOS Safari 에서 16px 미만 input 은 자동 확대됨 — 방지 */
+  .picker-filter-input {
+    font-size: 1rem;
+  }
+
+  .picker-scrim {
+    align-items: flex-end;
+  }
+
+  /* picker 행 최소 44px */
+  .picker-row {
+    min-height: 44px;
+  }
+
+  /* 키보드 힌트 숨김 */
+  .picker-kbd-hints {
+    display: none;
+  }
+
+  /* 그래프 컬럼 헤더 숨김 — 2줄 행에서는 필요 없다 */
+  .gl-col-header {
+    display: none;
+  }
+}
+
+/* ── 모바일 top bar ⋯ 메뉴 ── */
+.app-mobile-menu-wrap {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.app-mobile-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-1);
+  box-shadow: 0 4px 16px oklch(0 0 0 / 0.2);
+  display: flex;
+  flex-direction: column;
+  min-width: 140px;
+  z-index: 200;
+  overflow: hidden;
+}
+
+.app-mobile-menu .btn {
+  border-radius: 0;
+  justify-content: flex-start;
+  padding: var(--sp-2) var(--sp-3);
+  min-height: 44px;
+}
+
+/* ── pointer: coarse 에서 최소 44px 타깃 ── */
+
+@media (pointer: coarse) {
+  .picker-row {
+    min-height: 44px;
+  }
+
+  .picker-quick-btn {
+    min-height: 44px;
+  }
+
+  .app-search-clear {
+    min-height: 44px;
+  }
+
+  .app-mobile-bar .btn,
+  .bottom-sheet-header .btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* 터치 장치에서 키보드 힌트는 의미 없으므로 숨긴다 */
+  .picker-kbd-hints {
+    display: none;
+  }
+
+  /* picker 닫기 버튼 터치 대상 */
+  .picker-close-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* Cancel·Apply — 엄지로 누르는 시트 하단 버튼 */
+  .picker-footer .btn {
+    min-height: 44px;
+    padding: 0 var(--sp-4);
   }
 }

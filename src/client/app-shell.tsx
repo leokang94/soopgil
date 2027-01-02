@@ -15,8 +15,13 @@ import { Picker } from "./branch-picker.tsx"
 import { ChangesView } from "./changes/changes-view.tsx"
 import { CommitDetailPanel, TargetDetailPanel } from "./commit-detail.tsx"
 import { GraphList } from "./graph-list.tsx"
+import { type Action, act } from "./input/actions.ts"
+import { createDispatchHub, DispatchContext } from "./input/dispatch.ts"
+import { attachInputRoot } from "./input/input-root.ts"
+import type { KeyScope } from "./input/keymap.ts"
+import { type NavState, navToSearch, parseNav } from "./nav-state.ts"
 import { SettingsPanel } from "./settings-panel.tsx"
-import { appearance, applyAppearance } from "./theme-state.ts"
+import { appearance, applyAppearance, dropThemeOverride } from "./theme-state.ts"
 import "./app.css"
 
 // ── URL 파싱 ─────────────────────────────────────────────────────────────────
@@ -36,7 +41,11 @@ function viewTarget(): ChangesTarget | null {
   return null
 }
 
-// ── App ───────────────────────────────────────────────────────────────────────
+// ── App-internal history 깊이 추적 ───────────────────────────────────────────
+// pushState 로 앱 안에서 쌓은 history 항목 수.
+// 0 이면 뒤로가기가 앱 외부로 나갈 수 있으므로 replaceState 를 쓴다.
+// 컴포넌트 재마운트 시에도 이 카운터가 유지되도록 모듈 스코프에 둔다.
+let appPushDepth = 0
 
 export function App() {
   const root = getRoot()
@@ -50,6 +59,7 @@ export function App() {
     fixedTarget !== null ? "diff" : "detail",
   )
   // detail 패널에서 클릭한 파일 ID — diff 모드가 열릴 때 첫 선택에 쓴다
+  // URL 복원 시에는 파일 경로가 여기 들어온다 (ChangesView 가 경로로도 매칭한다)
   const [paneInitialFileId, setPaneInitialFileId] = createSignal<string | null>(null)
   const [settingsOpen, setSettingsOpen] = createSignal(false)
   // SSE 이벤트마다 올라가는 값 — Changes pane 이 working 대상을 다시 읽는 신호
@@ -57,6 +67,15 @@ export function App() {
   // 작업 트리 commit 초안 — TargetDetailPanel 과 ChangesView 가 같은 signal 을 쓴다
   const [commitMsg, setCommitMsg] = createSignal("")
   const [reviewQueue, setReviewQueue] = createSignal<readonly ReviewComment[]>([])
+
+  // narrow ⋯ 메뉴 열림 상태 (app-mobile-bar 용) — 로컬 UI 상태이므로 onClick 으로 토글
+  const [appMobileMenuOpen, setAppMobileMenuOpen] = createSignal(false)
+
+  // ≤640px 여부 — 그래프 2줄 행·모바일 bar·bottom sheet 에 쓴다
+  const [isMobile, setIsMobile] = createSignal(window.matchMedia("(max-width: 640px)").matches)
+
+  // URL에 sel 이 있지만 graph 에 없을 때 대상을 직접 지정하는 fallback
+  const [pendingNavSel, setPendingNavSel] = createSignal<string | null>(null)
 
   const [snapshot, setSnapshot] = createSignal<RepoSnapshot | null>(null)
   const [loading, setLoading] = createSignal(false)
@@ -102,10 +121,12 @@ export function App() {
     return g.rows[idx]?.hash ?? null
   })
 
-  // pane 이 보여 줄 대상 — CLI 고정 대상이 우선, 아니면 graph 에서 고른 행(작업 트리 행은 working)
+  // pane 이 보여 줄 대상 — CLI 고정 대상이 우선, 그 다음 URL 복원 pending sel, 마지막으로 graph 선택
+  // pendingNavSel 이 있으면 selectedHash() 보다 우선한다 — graph 밖 커밋도 pane 이 열린다.
+  // 사용자가 graph 에서 새 커밋을 고르면 pendingNavSel 이 명시적으로 해제된다.
   const changesTarget = createMemo((): ChangesTarget | null => {
     if (fixedTarget) return fixedTarget
-    const hash = selectedHash()
+    const hash = pendingNavSel() ?? selectedHash()
     if (!hash) return null
     return hash === UNCOMMITTED ? { kind: "working" } : { kind: "commit", rev: hash }
   })
@@ -153,7 +174,29 @@ export function App() {
       return
     }
     setSnapshot(result.data)
-    if (cursorIdx() < 0 && result.data.commits.length > 0) setCursorIdx(0)
+    if (cursorIdx() < 0 && result.data.commits.length > 0) {
+      // 딥링크/새로고침 시 pendingNavSel 로 그래프 행 인덱스를 직접 계산한다.
+      // async 함수 안에서 reactive memo(graph())를 읽으면 reactive 소유자 밖에서의
+      // 읽기가 되어 stale 값을 돌려줄 수 있으므로 result.data 로 직접 계산한다.
+      const pending = pendingNavSel()
+      if (pending) {
+        const gc: GraphCommit[] = result.data.commits.map((c) => ({
+          hash: c.hash,
+          parents: c.parents,
+          date: c.commitDate,
+        }))
+        const builtGraph = buildGraph(gc)
+        const pendingIdx = builtGraph.rows.findIndex((r) => r.hash === pending)
+        if (pendingIdx >= 0) {
+          setCursorIdx(pendingIdx)
+          setPendingNavSel(null)
+        } else {
+          setCursorIdx(0)
+        }
+      } else {
+        setCursorIdx(0)
+      }
+    }
   }
 
   async function loadMore() {
@@ -258,32 +301,231 @@ export function App() {
     },
   )
 
+  // ── 모바일(≤640px) 추적 ────────────────────────────────────────────────────
+
+  createEffect(
+    () => null,
+    () => {
+      const mq = window.matchMedia("(max-width: 640px)")
+      setIsMobile(mq.matches)
+      const handler = (e: MediaQueryListEvent) => setIsMobile(e.matches)
+      mq.addEventListener("change", handler)
+      onCleanup(() => mq.removeEventListener("change", handler))
+    },
+  )
+
+  // ── URL 내비게이션 헬퍼 ────────────────────────────────────────────────────
+  // fixedTarget(CLI 모드)에서는 URL nav 를 쓰지 않는다 — view/rev/range/target/t/root 는 그대로 보존한다.
+
+  // 현재 선택 커밋 sel 값 — UNCOMMITTED 포함. pendingNavSel 이 우선이다(changesTarget 과 일치)
+  function currentSel(): string | null {
+    return pendingNavSel() ?? selectedHash()
+  }
+
+  function pushNavState(nav: NavState) {
+    appPushDepth++
+    history.pushState(
+      { soopgilDepth: appPushDepth },
+      "",
+      `?${navToSearch(window.location.search, nav)}`,
+    )
+  }
+
+  function replaceNavState(nav: NavState) {
+    // depth 는 그대로 — replaceState 는 stack 을 늘리지 않는다
+    history.replaceState(
+      { soopgilDepth: appPushDepth },
+      "",
+      `?${navToSearch(window.location.search, nav)}`,
+    )
+  }
+
+  // URL 에서 내비게이션 상태를 복원한다 — popstate 와 초기 로드 양쪽에서 호출한다
+  function applyNavFromURL() {
+    if (fixedTarget) return // CLI 고정 대상은 URL nav 를 쓰지 않는다
+    // changesTarget 변경 effect 가 복원된 mode 를 덮어쓰지 않도록 flag 를 세운다
+    _skipPaneModeReset = true
+    const nav = parseNav(window.location.search)
+    switch (nav.kind) {
+      case "graph":
+        setPendingNavSel(null)
+        setPaneOpen(false)
+        setShowGraph(true)
+        _skipPaneModeReset = false // graph 복원은 reset 이 없으므로 즉시 해제
+        break
+      case "detail": {
+        const g = graph()
+        const idx = g ? g.rows.findIndex((r) => r.hash === nav.sel) : -1
+        if (idx >= 0) {
+          setCursorIdx(idx)
+          setPendingNavSel(null)
+        } else {
+          // graph 에 없으면 pending 으로 대상을 고정한다
+          setPendingNavSel(nav.sel)
+        }
+        // detail 복원 시 graph 를 항상 보여 준다 — diff 에서 뒤로가기 시 graph 가 사라지는 문제 수정
+        setShowGraph(true)
+        setPaneMode("detail")
+        setPaneInitialFileId(null)
+        setPaneOpen(true)
+        break
+      }
+      case "diff": {
+        const g = graph()
+        const idx = g ? g.rows.findIndex((r) => r.hash === nav.sel) : -1
+        if (idx >= 0) {
+          setCursorIdx(idx)
+          setPendingNavSel(null)
+        } else {
+          setPendingNavSel(nav.sel)
+        }
+        // group + file 로 full id 를 재조립 — group 없는 구 URL 은 경로만 전달해 path fallback 유지
+        const fileId =
+          nav.group !== null && nav.file !== null ? `${nav.group}:${nav.file}` : nav.file
+        setPaneInitialFileId(fileId)
+        setPaneMode("diff")
+        setShowGraph(false)
+        setPaneOpen(true)
+        break
+      }
+    }
+  }
+
+  // 뒤로가기 로직 — 앱 안에 history 가 있으면 history.back(), 없으면 replaceState
+  function goBack(parentNav: NavState) {
+    if (appPushDepth > 0) {
+      history.back()
+      // popstate 에서 depth 를 줄이고 화면도 맞춘다
+    } else {
+      replaceNavState(parentNav)
+      applyNavFromURL()
+    }
+  }
+
+  // ── popstate 리스너 ────────────────────────────────────────────────────────
+
+  createEffect(
+    () => null,
+    () => {
+      const onPopState = (e: PopStateEvent) => {
+        const depth = typeof e.state?.soopgilDepth === "number" ? e.state.soopgilDepth : 0
+        // depth 는 이 history 항목을 쌓을 때 기록한 appPushDepth 그대로다.
+        // depth=0: 초기 replaceState → goBack 은 replaceState 를 쓴다.
+        // depth=1: 첫 pushState 항목 → goBack 은 history.back() 을 쓴다.
+        appPushDepth = depth
+        applyNavFromURL()
+      }
+      window.addEventListener("popstate", onPopState)
+      onCleanup(() => window.removeEventListener("popstate", onPopState))
+    },
+  )
+
+  // ── 초기 URL 복원 ──────────────────────────────────────────────────────────
+  // 새로고침·딥링크 모두 같은 화면을 연다.
+  // 그래프가 아직 없어도 pane 과 mode 를 미리 설정하면 로드 후 자동으로 열린다.
+  if (!fixedTarget) {
+    const initNav = parseNav(window.location.search)
+    if (initNav.kind !== "graph") {
+      setPaneMode(initNav.kind === "diff" ? "diff" : "detail")
+      setPaneOpen(true)
+      if (initNav.kind === "diff") {
+        setShowGraph(false)
+        // group + file 로 full id 를 재조립 — group 없는 구 URL 은 path fallback 유지
+        const fileId =
+          initNav.group !== null && initNav.file !== null
+            ? `${initNav.group}:${initNav.file}`
+            : initNav.file
+        setPaneInitialFileId(fileId)
+      }
+      // sel 은 그래프 로드 후 적용한다 — loadSnapshot 완료 effect 에서 처리한다
+      setPendingNavSel(initNav.sel)
+    }
+    // soopgilDepth 가 있으면 모듈 변수를 복원한다 — 없으면 replaceState 로 초기 depth 를 기록한다.
+    // 새로고침 후 appPushDepth 가 0 으로 초기화되면 뒤로가기가 history.back() 대신 replaceState 를 써
+    // 이전 항목이 중복 추가될 수 있다.
+    if (typeof history.state?.soopgilDepth === "number") {
+      appPushDepth = history.state.soopgilDepth
+    } else {
+      history.replaceState({ soopgilDepth: 0 }, "", window.location.href)
+    }
+  }
+
   // 좁은 뷰포트에서는 graph 와 Changes 중 하나만 보인다 — Changes 가 열려 있으면 graph 를 가린다.
   // showGraph 는 건드리지 않으므로 넓게 돌아오면 Expand/Collapse 상태가 그대로 살아난다
   const graphVisible = () => showGraph() && !(isNarrow() && paneOpen())
 
   // ── pane 모드 조작 ─────────────────────────────────────────────────────────
 
-  // 새 commit/대상을 고르면 항상 detail 에서 시작한다
+  // URL 복원(applyNavFromURL) 중에 true — changesTarget 변경 effect 가 mode 리셋을 건너뛴다.
+  // 복원된 mode 를 새 커밋 선택과 동일하게 초기화하지 않도록 한다.
+  let _skipPaneModeReset = false
+
+  // 새 commit/대상을 고르면 항상 detail 에서 시작한다.
+  // URL 복원 중(_skipPaneModeReset)이면 리셋을 건너뛴다 — applyNavFromURL 이 이미 mode 를 설정했다.
   createEffect(
     () => changesTarget(),
-    (_, prev) => {
-      if (prev === undefined) return
+    (next, prev) => {
+      if (prev === undefined || prev === null) return
+      const revOf = (t: typeof next) => (!t ? null : t.kind === "commit" ? t.rev : t.kind)
+      if (revOf(next) === revOf(prev)) return
+      if (_skipPaneModeReset) {
+        _skipPaneModeReset = false
+        return
+      }
       setPaneMode("detail")
       setPaneInitialFileId(null)
       if (!fixedTarget) setShowGraph(true)
     },
   )
 
+  // ✕ 버튼 — history 뒤로가기 없이 pane 만 닫는다. URL 을 graph 상태로 replaceState 한다.
+  // (Esc·‹ 는 `back` 액션으로 goBack 을 호출해 history.back() 을 쓴다.)
   function handlePaneClose() {
+    setPendingNavSel(null)
     setShowGraph(true)
-    if (!fixedTarget) setPaneOpen(false)
+    if (!fixedTarget) {
+      setPaneOpen(false)
+      replaceNavState({ kind: "graph" })
+    }
+  }
+
+  // 서버의 file ID 는 "${group}:${path}" — group 과 path 를 분리해 URL 파라미터에 따로 저장한다.
+  // 구 URL(file 만 있고 group 없음)은 path-only fallback 으로 계속 동작한다.
+  function fileIdParts(fileId: string): { file: string; group: string | null } {
+    const c = fileId.indexOf(":")
+    return c >= 0
+      ? { group: fileId.slice(0, c), file: fileId.slice(c + 1) }
+      : { group: null, file: fileId }
   }
 
   function handleSelectFile(fileId: string) {
     setPaneInitialFileId(fileId)
     setPaneMode("diff")
     setShowGraph(false)
+    if (!fixedTarget) {
+      const sel = currentSel()
+      if (sel) pushNavState({ kind: "diff", sel, ...fileIdParts(fileId) })
+    }
+  }
+
+  // diff 안에서 파일을 옮기면(j/k·swipe·목록) 같은 화면이므로 history 를 늘리지 않고 URL 만 맞춘다
+  function handleShownFile(fileId: string) {
+    if (fixedTarget || paneMode() !== "diff") return
+    const sel = currentSel()
+    if (sel) replaceNavState({ kind: "diff", sel, ...fileIdParts(fileId) })
+  }
+
+  // graph 커서 인덱스를 설정하고 pendingNavSel 을 해제한다.
+  // pane 이 열려 있으면 URL 의 sel 도 교체한다(replaceState — keystroke 마다 쌓지 않는다).
+  function applyGraphSelect(idx: number) {
+    const g = graph()
+    if (!g) return
+    setCursorIdx(idx)
+    setPendingNavSel(null)
+    if (!fixedTarget && paneOpen()) {
+      const hash = g.rows[idx]?.hash
+      if (hash) replaceNavState({ kind: "detail", sel: hash })
+    }
   }
 
   function handleSelectHash(hash: string) {
@@ -291,7 +533,7 @@ export function App() {
     if (!g) return
     const idx = g.rows.findIndex((r) => r.hash === hash)
     if (idx >= 0) {
-      setCursorIdx(idx)
+      applyGraphSelect(idx)
       setPaneInitialFileId(null)
     }
   }
@@ -299,7 +541,12 @@ export function App() {
   function handleBackToDetail() {
     setPaneMode("detail")
     setPaneInitialFileId(null)
-    if (!fixedTarget) setShowGraph(true)
+    // fixedTarget 포함 항상 graph 를 표시한다 — detail 복귀 시 side-by-side 레이아웃이 살아난다
+    setShowGraph(true)
+    if (!fixedTarget) {
+      const sel = currentSel()
+      if (sel) goBack({ kind: "detail", sel })
+    }
   }
 
   // ── 토스트 ─────────────────────────────────────────────────────────────────
@@ -321,7 +568,8 @@ export function App() {
     showToast(`Appearance: ${next}`)
     appearanceSave = appearanceSave.then(async () => {
       const r = await runFetch(saveSettings({ appearance: next }))
-      if (!r.ok) showToast(`Appearance 를 저장하지 못했습니다 — t 로 다시 시도 (${r.error})`)
+      if (r.ok) dropThemeOverride(["appearance"])
+      else showToast(`Appearance 를 저장하지 못했습니다 — t 로 다시 시도 (${r.error})`)
     })
   }
 
@@ -347,7 +595,7 @@ export function App() {
     const startIdx = matches.findIndex((i) => i >= cursor)
     const idx = Math.max(startIdx, 0)
     setSearchMatchIdx(idx)
-    setCursorIdx(matches[idx] ?? cursor)
+    applyGraphSelect(matches[idx] ?? cursor)
   }
 
   function clearSearch() {
@@ -363,7 +611,7 @@ export function App() {
     const newIdx = stepMatch(matches.length, searchMatchIdx(), step)
     setSearchMatchIdx(newIdx)
     const rowIdx = matches[newIdx]
-    if (rowIdx != null) setCursorIdx(rowIdx)
+    if (rowIdx != null) applyGraphSelect(rowIdx)
   }
 
   // ── 브랜치 picker / selection ───────────────────────────────────────────────
@@ -420,151 +668,174 @@ export function App() {
     if (val) void navigator.clipboard.writeText(val).then(() => showToast(`복사됨: ${val}`))
   }
 
-  // ── 전역 키보드 핸들러 ──────────────────────────────────────────────────────
+  // ── 포커스 스코프 ──────────────────────────────────────────────────────────
+  // pane 열림 여부와 함께 실제 포커스 위치를 확인한다.
+  // 그래프 패널에 포커스가 있으면 detail pane 이 열려 있어도 graph 스코프를 반환한다.
+
+  function getKeyScope(): KeyScope {
+    if (settingsOpen() || pickerState().visible) return "picker"
+    if (paneOpen() && paneMode() === "diff") return "diff"
+    if (paneOpen()) {
+      // 그래프 패널(.app-graph-pane)에 포커스가 있으면 graph 스코프로 처리한다
+      const focused = document.activeElement
+      if (focused && appRootRef) {
+        const graphPane = appRootRef.querySelector(".app-graph-pane")
+        if (graphPane?.contains(focused)) return "graph"
+      }
+      return "detail"
+    }
+    return "graph"
+  }
+
+  // ── dispatch 허브 ──────────────────────────────────────────────────────────
+  // 앱 레벨 핸들러를 등록한다. ChangesView·CommitDetailPanel·TargetDetailPanel 은
+  // 마운트 중에 자신의 핸들러를 등록(LIFO 우선순위)한다.
+
+  const hub = createDispatchHub()
 
   createEffect(
     () => null,
     () => {
-      function onKeyDown(e: KeyboardEvent) {
-        if (e.isComposing) return
-
-        const target = e.target as HTMLElement
-        const isNonSearchInput =
-          (target.tagName === "INPUT" ||
-            target.tagName === "TEXTAREA" ||
-            target.isContentEditable) &&
-          target !== searchInputRef
-
-        if (isNonSearchInput) return
-
-        // 설정 메뉴가 열려 있으면 그래프 키를 막는다 — 입력 칸 밖의 Esc 만 닫기로 쓴다
-        if (settingsOpen()) {
-          if (e.key === "Escape") {
-            e.preventDefault()
-            setSettingsOpen(false)
+      const unregister = hub.register((action: Action): boolean => {
+        switch (action.type) {
+          case "openCommit": {
+            // 그래프 행 클릭 — rev 로 커서 인덱스를 찾아 pane 을 연다
+            const g = graph()
+            if (!g) return true
+            const idx = g.rows.findIndex((r) => r.hash === action.rev)
+            if (idx >= 0) setCursorIdx(idx)
+            if (idx >= 0) setPendingNavSel(null) // 사용자가 graph 에서 선택 — pending 해제
+            setPaneOpen(true)
+            if (!fixedTarget) {
+              const hash = idx >= 0 ? action.rev : selectedHash()
+              if (hash) pushNavState({ kind: "detail", sel: hash })
+            }
+            return true
           }
-          return
-        }
-
-        // picker가 열려 있을 때 Esc
-        if (pickerState().visible) {
-          if (e.key === "Escape") {
-            e.preventDefault()
-            setPickerState({ ...pickerState(), visible: false })
+          case "openSelected": {
+            // Enter — 포커스된 커밋을 열어 detail pane 을 연다
+            if (cursorIdx() < 0) return true
+            setPendingNavSel(null)
+            setPaneOpen(true)
+            if (!fixedTarget) {
+              const hash = selectedHash()
+              if (hash) pushNavState({ kind: "detail", sel: hash })
+            }
+            return true
           }
-          return
-        }
-
-        // 검색 input이 포커스된 경우
-        if (target === searchInputRef) {
-          switch (e.key) {
-            case "Tab":
-              e.preventDefault()
-              setSearchScope(nextScope(searchScope()))
-              break
-            case "Enter":
-              e.preventDefault()
-              commitSearch()
-              searchInputRef?.blur()
-              break
-            case "Escape":
-              e.preventDefault()
+          case "moveCursor": {
+            const g = graph()
+            if (!g) return true
+            const next = Math.max(0, Math.min(g.rows.length - 1, cursorIdx() + action.delta))
+            // applyGraphSelect: pendingNavSel 해제 + pane 열림 시 URL replaceState
+            applyGraphSelect(next)
+            return true
+          }
+          case "back":
+            // 설정·picker 가 열린 경우 먼저 닫는다
+            if (settingsOpen()) {
+              setSettingsOpen(false)
+              return true
+            }
+            if (pickerState().visible) {
+              setPickerState({ ...pickerState(), visible: false })
+              return true
+            }
+            // 그래프 검색이 활성인 경우 검색을 지운다
+            if (searchQuery()) {
               clearSearch()
-              break
-            default:
-              if (e.ctrlKey && e.key === "y") {
-                e.preventDefault()
-                copySearchMatch()
-              }
-          }
-          return
-        }
-
-        // 그래프 내비게이션
-        const g = graph()
-        switch (e.key) {
-          case "/":
-            e.preventDefault()
-            searchInputRef?.focus()
-            break
-          case "n":
-            if (searchQuery()) {
-              e.preventDefault()
-              navigateSearch(1)
+              return true
             }
-            break
-          case "N":
-            if (searchQuery()) {
-              e.preventDefault()
-              navigateSearch(-1)
-            }
-            break
-          case "y":
-            // gg 와 같이 검색을 확정한 뒤에도 Ctrl+Y 로 현재 매치의 scope 별 값을 복사한다
-            if (e.ctrlKey && searchQuery()) {
-              e.preventDefault()
-              copySearchMatch()
-            }
-            break
-          case "Escape":
-            if (searchQuery()) {
-              e.preventDefault()
-              clearSearch()
-            } else if (paneOpen() && paneMode() === "diff" && !fixedTarget) {
-              // diff 모드에서 Esc → detail 로 돌아간다 (ChangesView 가 포커스를 가진 경우는 거기서 처리)
-              e.preventDefault()
+            // diff 모드에서 뒤로 → detail 로 (fixedTarget 포함)
+            if (paneOpen() && paneMode() === "diff") {
               handleBackToDetail()
-            } else if (paneOpen() && !fixedTarget) {
-              e.preventDefault()
+              return true
+            }
+            // pane 닫기 — Esc·‹ 는 history.back() 으로 이동한다(✕ 의 replaceState 와 구분)
+            if (paneOpen() && !fixedTarget) {
+              setPendingNavSel(null)
               setPaneOpen(false)
               setShowGraph(true)
+              goBack({ kind: "graph" })
+              return true
             }
-            break
-          case ",":
-            e.preventDefault()
-            setSettingsOpen(true)
-            break
-          case "t":
-            e.preventDefault()
+            // fixedTarget detail 모드에서 Esc → graph 를 보여 준다(pane 은 유지)
+            if (paneOpen()) setShowGraph(true)
+            return true
+          case "openSheet":
+            // 모바일 메뉴가 열려 있으면 함께 닫는다
+            setAppMobileMenuOpen(false)
+            if (action.sheet === "branches") openPickerOverlay()
+            else if (action.sheet === "settings") setSettingsOpen(true)
+            return true
+          case "openSearch":
+            searchInputRef?.focus()
+            return true
+          case "stepSearchMatch":
+            navigateSearch(action.delta)
+            return true
+          case "cycleAppearance":
             cycleAppearance()
-            break
-          case "b":
-            e.preventDefault()
-            openPickerOverlay()
-            break
-          case "f":
-            e.preventDefault()
+            return true
+          case "focusToggle":
             void applyFocusToggle()
-            break
-          case "j":
-          case "ArrowDown":
-            e.preventDefault()
-            if (g) setCursorIdx(Math.min(cursorIdx() + 1, g.rows.length - 1))
-            break
-          case "k":
-          case "ArrowUp":
-            e.preventDefault()
-            if (g) setCursorIdx(Math.max(cursorIdx() - 1, 0))
-            break
-          case "g":
-            e.preventDefault()
-            setCursorIdx(0)
-            break
-          case "G":
-            e.preventDefault()
-            if (g) setCursorIdx(g.rows.length - 1)
-            break
-          case "Enter":
-            if (cursorIdx() >= 0) {
-              e.preventDefault()
-              setPaneOpen(true)
-            }
-            break
+            return true
+          case "cursorFirst":
+            applyGraphSelect(0)
+            return true
+          case "cursorLast": {
+            const g = graph()
+            if (g) applyGraphSelect(g.rows.length - 1)
+            return true
+          }
+          case "copySearchMatch":
+            // 확정된 검색이 없으면 처리하지 않아 Ctrl+Y 의 기본 동작을 막지 않는다
+            if (!searchQuery()) return false
+            copySearchMatch()
+            return true
+          case "copy":
+            void navigator.clipboard
+              .writeText(action.text)
+              .then(() => showToast(`복사됨: ${action.label ?? action.text.slice(0, 50)}`))
+            setAppMobileMenuOpen(false)
+            return true
+          // 아래 타입들은 ChangesView·CommitDetailPanel·TargetDetailPanel 이 처리한다.
+          // 핸들러가 없으면 false 를 반환해 "처리 안 됨" 상태로 남긴다.
+          case "stepFile":
+          case "stepHunk":
+          case "openDiffSearch":
+          case "stepDiffMatch":
+          case "toggleDiffMode":
+          case "toggleWrap":
+          case "toggleExpand":
+          case "openEditorFile":
+          case "commentLine":
+          case "commentFile":
+          case "lineAction":
+          case "stage":
+          case "unstage":
+          case "discard":
+          case "openFile":
+            return false
         }
-      }
+      })
+      onCleanup(unregister)
+    },
+  )
 
-      window.addEventListener("keydown", onKeyDown)
-      onCleanup(() => window.removeEventListener("keydown", onKeyDown))
+  // ── 통합 입력 루트 ──────────────────────────────────────────────────────────
+  // keymap 에 등록된 키를 스코프에 따라 dispatch 한다.
+  // ref 는 JSX return 에서 설정하고, 여기서는 createEffect 로 attachInputRoot 를 호출한다
+  let appRootRef!: HTMLDivElement
+  createEffect(
+    () => null,
+    () => {
+      const detach = attachInputRoot(appRootRef, {
+        getScope: getKeyScope,
+        dispatch: () => hub.dispatch.bind(hub),
+        enableActiveStyles: true,
+      })
+      onCleanup(detach)
     },
   )
 
@@ -575,216 +846,313 @@ export function App() {
   const branchName = () => snapshot()?.branch ?? "(detached)"
 
   return (
-    <div class="app-root">
-      {/* 헤더 */}
-      <header class="app-header">
-        <span class="app-header-repo">{repoName()}</span>
-        <span class="app-header-branch mono">{branchName()}</span>
-        <span class="app-header-sel">{selLabel()}</span>
-        <div class="app-header-spacer" />
-        <Show when={loading()}>
-          <span class="app-header-loading">Loading…</span>
-        </Show>
-        <button type="button" class="btn" onClick={openPickerOverlay}>
-          Branches
-        </button>
-        <button
-          type="button"
-          class="btn btn-quiet"
-          aria-label="Cycle appearance"
-          title="t — appearance: system → light → dark"
-          onClick={cycleAppearance}
-        >
-          {appearance() === "light" ? "☀︎" : appearance() === "dark" ? "☽" : "◑"}
-        </button>
-        <button
-          type="button"
-          class="btn"
-          aria-label="Settings"
-          title=", — 설정"
-          onClick={() => setSettingsOpen(true)}
-        >
-          Settings
-        </button>
-      </header>
-
-      {/* 에러 배너 */}
-      <Show when={error()}>
-        {(e) => (
-          <div class="app-error">
-            <span>⚠ {e()}</span>
+    <DispatchContext value={hub}>
+      <div class="app-root" data-graph-only={!paneOpen() ? "true" : undefined} ref={appRootRef}>
+        {/* 모바일 최상단 바 — ≤640px 에서 pane 열림 시 헤더·검색 대신 표시 */}
+        <Show when={isMobile() && paneOpen()}>
+          <div class="app-mobile-bar">
+            {/* ‹ 뒤로 — pane 모드에 따라 detail/graph 로 돌아간다 */}
             <button
               type="button"
               class="btn btn-quiet"
-              aria-label="에러 닫기"
-              onClick={() => setError(null)}
+              aria-label="뒤로"
+              {...act({ type: "back" })}
             >
-              ✕
+              ‹
             </button>
-          </div>
-        )}
-      </Show>
-
-      {/* 검색 바 — 항상 표시 */}
-      <div class="app-search">
-        <svg
-          class="app-search-icon"
-          viewBox="0 0 14 14"
-          width="13"
-          height="13"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.5"
-          stroke-linecap="round"
-          aria-hidden="true"
-        >
-          <circle cx="5.5" cy="5.5" r="4" />
-          <line x1="9" y1="9" x2="13" y2="13" />
-        </svg>
-        <input
-          ref={searchInputRef}
-          type="text"
-          value={searchInput()}
-          onInput={(e) => setSearchInput(e.currentTarget.value)}
-          placeholder={`커밋 찾기 · ${scopeLabel(searchScope())}`}
-          class="app-search-input"
-        />
-        <Show when={searchQuery() && searchMatches().length > 0}>
-          <span class="num app-search-count">
-            {searchMatchIdx() + 1}/{searchMatches().length}
-          </span>
-        </Show>
-        <Show when={searchQuery() && searchMatches().length === 0}>
-          <span class="app-search-nomatch">매치 없음</span>
-        </Show>
-        <Show when={searchQuery()}>
-          <button
-            type="button"
-            class="btn btn-quiet app-search-clear"
-            onClick={clearSearch}
-            aria-label="검색 지우기"
-          >
-            ✕
-          </button>
-        </Show>
-      </div>
-
-      {/* 본문: 그래프 | detail pane | diff pane */}
-      <div class="app-body">
-        <Show when={graphVisible()}>
-          <div
-            class={paneOpen() ? "app-graph-pane app-graph-pane-split" : "app-graph-pane"}
-            style={{ flex: "1" }}
-          >
-            <Show when={!root}>
-              <div class="app-state-hint">
-                URL에 <code>?root=/path/to/repo</code>를 추가하세요.
-              </div>
-            </Show>
-            <Show when={loading() && !graph()}>
-              <div class="app-state-hint">Loading…</div>
-            </Show>
-            <Show when={graph()}>
-              {(g) => (
-                <GraphList
-                  graph={g()}
-                  commitMap={commitMap()}
-                  cursorIdx={cursorIdx()}
-                  searchMatchSet={searchMatchSet()}
-                  currentMatchHash={currentMatchHash()}
-                  onSelect={(_hash, idx) => {
-                    setCursorIdx(idx)
-                    setPaneOpen(true)
-                  }}
-                  hasMore={snapshot()?.hasMore ?? false}
-                  loadingMore={loadingMore()}
-                  onScrollNearBottom={() => void loadMore()}
-                />
-              )}
-            </Show>
+            <span class="app-mobile-bar-title">
+              {changesTarget()?.kind === "working"
+                ? "작업 트리"
+                : (snapshot()?.commits.find((c) => c.hash === currentSel())?.subject ??
+                  currentSel()?.slice(0, 7) ??
+                  "")}
+            </span>
+            {/* ⋯ 오버플로 메뉴 — SHA 복사, 설정 열기 등 */}
+            {/* 메뉴 열림/닫힘은 로컬 UI 상태이므로 onClick 으로 토글한다 */}
+            <div class="app-mobile-menu-wrap">
+              <button
+                type="button"
+                class="btn btn-quiet"
+                aria-label="더 보기"
+                aria-expanded={appMobileMenuOpen() ? "true" : "false"}
+                onClick={() => setAppMobileMenuOpen(!appMobileMenuOpen())}
+              >
+                ⋯
+              </button>
+              <Show when={appMobileMenuOpen()}>
+                <div class="app-mobile-menu">
+                  <Show when={paneMode() !== "diff" && currentSel()}>
+                    {(sel) => (
+                      <button
+                        type="button"
+                        class="btn"
+                        {...act({ type: "copy", text: sel(), label: sel().slice(0, 7) })}
+                      >
+                        SHA 복사
+                      </button>
+                    )}
+                  </Show>
+                  <button
+                    type="button"
+                    class="btn"
+                    {...act({ type: "openSheet", sheet: "settings" })}
+                  >
+                    Settings
+                  </button>
+                  <button
+                    type="button"
+                    class="btn"
+                    {...act({ type: "openSheet", sheet: "branches" })}
+                  >
+                    Branches
+                  </button>
+                </div>
+              </Show>
+            </div>
           </div>
         </Show>
 
-        <Show when={paneOpen() && changesTarget()}>
-          {(target) => (
-            <Show
-              when={paneMode() === "diff"}
-              fallback={
-                // detail 모드: target 을 한 번만 읽어 kind 로 분기한다
-                <div class="cd-wrap">
-                  {(() => {
-                    const t = target()
-                    if (t.kind === "commit") {
+        {/* 헤더 — 모바일 pane 열림 시 JS 조건으로 숨긴다 */}
+        <Show when={!isMobile() || !paneOpen()}>
+          <header class="app-header">
+            <span class="app-header-repo">{repoName()}</span>
+            <span class="app-header-branch mono">{branchName()}</span>
+            <span class="app-header-sel">{selLabel()}</span>
+            <div class="app-header-spacer" />
+            <Show when={loading()}>
+              <span class="app-header-loading">Loading…</span>
+            </Show>
+            <button type="button" class="btn" {...act({ type: "openSheet", sheet: "branches" })}>
+              Branches
+            </button>
+            <button
+              type="button"
+              class="btn btn-quiet"
+              aria-label="Cycle appearance"
+              title="t — appearance: system → light → dark"
+              {...act({ type: "cycleAppearance" })}
+            >
+              {appearance() === "light" ? "☀︎" : appearance() === "dark" ? "☽" : "◑"}
+            </button>
+            <button
+              type="button"
+              class="btn"
+              aria-label="Settings"
+              title=", — 설정"
+              {...act({ type: "openSheet", sheet: "settings" })}
+            >
+              Settings
+            </button>
+          </header>
+        </Show>
+
+        {/* 에러 배너 */}
+        <Show when={error()}>
+          {(e) => (
+            <div class="app-error">
+              <span>⚠ {e()}</span>
+              {/* 에러 닫기는 로컬 UI 상태 변경이므로 onClick 을 유지한다 */}
+              <button
+                type="button"
+                class="btn btn-quiet"
+                aria-label="에러 닫기"
+                onClick={() => setError(null)}
+              >
+                ✕
+              </button>
+            </div>
+          )}
+        </Show>
+
+        {/* 검색 바 — 모바일 pane 열림 시 숨긴다 */}
+        <Show when={!isMobile() || !paneOpen()}>
+          <div class="app-search">
+            <svg
+              class="app-search-icon"
+              viewBox="0 0 14 14"
+              width="13"
+              height="13"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <circle cx="5.5" cy="5.5" r="4" />
+              <line x1="9" y1="9" x2="13" y2="13" />
+            </svg>
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={searchInput()}
+              onInput={(e) => setSearchInput(e.currentTarget.value)}
+              placeholder={`커밋 찾기 · ${scopeLabel(searchScope())}`}
+              class="app-search-input"
+              onKeyDown={(e) => {
+                // 검색 input 에서의 특수 키 — keymap 우회, 여기서만 처리한다
+                e.stopPropagation()
+                if (e.isComposing) return
+                switch (e.key) {
+                  case "Tab":
+                    e.preventDefault()
+                    setSearchScope(nextScope(searchScope()))
+                    break
+                  case "Enter":
+                    e.preventDefault()
+                    commitSearch()
+                    searchInputRef?.blur()
+                    break
+                  case "Escape":
+                    e.preventDefault()
+                    clearSearch()
+                    break
+                  default:
+                    if (e.ctrlKey && e.key === "y") {
+                      e.preventDefault()
+                      copySearchMatch()
+                    }
+                }
+              }}
+            />
+            <Show when={searchQuery() && searchMatches().length > 0}>
+              <span class="num app-search-count">
+                {searchMatchIdx() + 1}/{searchMatches().length}
+              </span>
+            </Show>
+            <Show when={searchQuery() && searchMatches().length === 0}>
+              <span class="app-search-nomatch">매치 없음</span>
+            </Show>
+            {/* 검색 지우기 ✕ — 로컬 UI 상태 변경이므로 onClick 을 유지한다 */}
+            <Show when={searchQuery()}>
+              <button
+                type="button"
+                class="btn btn-quiet app-search-clear"
+                onClick={clearSearch}
+                aria-label="검색 지우기"
+              >
+                ✕
+              </button>
+            </Show>
+          </div>
+        </Show>
+
+        {/* 본문: 그래프 | detail pane | diff pane */}
+        <div class="app-body">
+          <Show when={graphVisible()}>
+            <div
+              class={paneOpen() ? "app-graph-pane app-graph-pane-split" : "app-graph-pane"}
+              style={{ flex: "1" }}
+            >
+              <Show when={!root}>
+                <div class="app-state-hint">
+                  URL에 <code>?root=/path/to/repo</code>를 추가하세요.
+                </div>
+              </Show>
+              <Show when={loading() && !graph()}>
+                <div class="app-state-hint">Loading…</div>
+              </Show>
+              <Show when={graph()}>
+                {(g) => (
+                  <GraphList
+                    graph={g()}
+                    commitMap={commitMap()}
+                    cursorIdx={cursorIdx()}
+                    searchMatchSet={searchMatchSet()}
+                    currentMatchHash={currentMatchHash()}
+                    isNarrow={isMobile()}
+                    hasMore={snapshot()?.hasMore ?? false}
+                    loadingMore={loadingMore()}
+                    onScrollNearBottom={() => void loadMore()}
+                  />
+                )}
+              </Show>
+            </div>
+          </Show>
+
+          <Show when={paneOpen() && changesTarget()}>
+            {(target) => (
+              <Show
+                when={paneMode() === "diff"}
+                fallback={
+                  <div class="cd-wrap">
+                    {(() => {
+                      const t = target()
+                      if (t.kind === "commit") {
+                        return (
+                          <CommitDetailPanel
+                            root={root}
+                            rev={t.rev}
+                            refreshTick={refreshTick()}
+                            onClose={handlePaneClose}
+                            onSelectFile={handleSelectFile}
+                            onSelectHash={handleSelectHash}
+                            toast={showToast}
+                            isNarrow={isMobile()}
+                          />
+                        )
+                      }
                       return (
-                        <CommitDetailPanel
+                        <TargetDetailPanel
                           root={root}
-                          rev={t.rev}
+                          target={t}
                           refreshTick={refreshTick()}
                           onClose={handlePaneClose}
                           onSelectFile={handleSelectFile}
-                          onSelectHash={handleSelectHash}
                           toast={showToast}
+                          commitMsg={commitMsg}
+                          onCommitMsgChange={setCommitMsg}
+                          isNarrow={isMobile()}
                         />
                       )
-                    }
-                    return (
-                      <TargetDetailPanel
-                        root={root}
-                        target={t}
-                        refreshTick={refreshTick()}
-                        onClose={handlePaneClose}
-                        onSelectFile={handleSelectFile}
-                        toast={showToast}
-                        commitMsg={commitMsg}
-                        onCommitMsgChange={setCommitMsg}
-                      />
-                    )
-                  })()}
+                    })()}
+                  </div>
+                }
+              >
+                {/* diff 모드: ChangesView 가 전체 폭을 쓴다 */}
+                <div class="cv-wrap">
+                  <ChangesView
+                    root={root}
+                    target={target()}
+                    refreshTick={refreshTick()}
+                    onClose={handlePaneClose}
+                    onBack={handleBackToDetail}
+                    initialFileId={paneInitialFileId() ?? undefined}
+                    toast={showToast}
+                    queue={reviewQueue()}
+                    setQueue={setReviewQueue}
+                    expanded={true}
+                    onToggleExpand={undefined}
+                    onOpenSettings={() => setSettingsOpen(true)}
+                    onCycleAppearance={cycleAppearance}
+                    urlTargetId={urlTarget ?? undefined}
+                    commitMsg={commitMsg}
+                    onCommitMsgChange={setCommitMsg}
+                    isNarrow={isMobile()}
+                    onShownFileChange={handleShownFile}
+                    isOverlayOpen={() => settingsOpen() || pickerState().visible}
+                  />
                 </div>
-              }
-            >
-              {/* diff 모드: 기존 ChangesView 가 전체 폭을 쓴다 */}
-              <div class="cv-wrap">
-                <ChangesView
-                  root={root}
-                  target={target()}
-                  refreshTick={refreshTick()}
-                  onClose={handlePaneClose}
-                  onBack={handleBackToDetail}
-                  initialFileId={paneInitialFileId() ?? undefined}
-                  toast={showToast}
-                  queue={reviewQueue()}
-                  setQueue={setReviewQueue}
-                  expanded={true}
-                  onToggleExpand={undefined}
-                  onOpenSettings={() => setSettingsOpen(true)}
-                  onCycleAppearance={cycleAppearance}
-                  urlTargetId={urlTarget ?? undefined}
-                  commitMsg={commitMsg}
-                  onCommitMsgChange={setCommitMsg}
-                />
-              </div>
-            </Show>
-          )}
+              </Show>
+            )}
+          </Show>
+        </div>
+
+        {/* 브랜치 picker 오버레이 */}
+        <Show when={pickerState().visible}>
+          <Picker
+            state={pickerState()}
+            onStateChange={setPickerState}
+            onApply={(pickOrder) => void applyPickerSelection(pickOrder)}
+            onClose={() => setPickerState({ ...pickerState(), visible: false })}
+          />
         </Show>
+
+        <Show when={settingsOpen()}>
+          <SettingsPanel onClose={() => setSettingsOpen(false)} toast={showToast} />
+        </Show>
+
+        <Show when={toast()}>{(t) => <div class="app-toast elevated pop-in">{t()}</div>}</Show>
       </div>
-
-      {/* 브랜치 picker 오버레이 */}
-      <Show when={pickerState().visible}>
-        <Picker
-          state={pickerState()}
-          onStateChange={setPickerState}
-          onApply={(pickOrder) => void applyPickerSelection(pickOrder)}
-          onClose={() => setPickerState({ ...pickerState(), visible: false })}
-        />
-      </Show>
-
-      <Show when={settingsOpen()}>
-        <SettingsPanel onClose={() => setSettingsOpen(false)} toast={showToast} />
-      </Show>
-
-      {/* 토스트 */}
-      <Show when={toast()}>{(t) => <div class="app-toast elevated pop-in">{t()}</div>}</Show>
-    </div>
+    </DispatchContext>
   )
 }

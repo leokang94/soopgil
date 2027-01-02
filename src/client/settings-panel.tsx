@@ -5,7 +5,7 @@ import { createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import { DEFAULT_EDITOR, editorArgv } from "../shared/editor.ts"
 import type { Editor, Settings } from "../shared/schemas.ts"
 import { fetchSettings, runFetch, saveSettings } from "./api.ts"
-import { appearance, applyAppearance, applyTheme, theme } from "./theme-state.ts"
+import { appearance, applyAppearance, applyTheme, dropThemeOverride, theme } from "./theme-state.ts"
 import "./settings-panel.css"
 
 interface Preset {
@@ -125,6 +125,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
       setError(r.error)
       return
     }
+    dropThemeOverride(["theme", "appearance"])
     const pluginsChanged = before.plugins.join(",") !== next.plugins.join(",")
     props.toast(
       pluginsChanged
