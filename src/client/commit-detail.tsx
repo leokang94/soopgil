@@ -1,7 +1,7 @@
 // CommitDetailPanel — 커밋 메타데이터 + 파일 목록 패널 (pane detail 모드)
 // TargetDetailPanel — 작업 트리·range 대상의 파일 목록 + 간략 헤더 (pane detail 모드)
 import type { Effect } from "effect"
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import type { ChangeFile, ChangeGroup, ChangesTarget } from "../shared/changes.ts"
 import { buildTree, visibleOrder } from "../shared/filetree.ts"
 import type { CommitDetail } from "../shared/schemas.ts"
@@ -17,6 +17,8 @@ import {
 } from "./api.ts"
 import { Avatar } from "./avatar.tsx"
 import { type FileGroup, FileList, type FilesMode } from "./changes/file-list.tsx"
+import { type Action, act } from "./input/actions.ts"
+import { useDispatch } from "./input/dispatch.ts"
 import { IconCopy, RefChips } from "./ref-chips.tsx"
 import "./commit-detail.css"
 
@@ -100,6 +102,8 @@ export interface CommitDetailPanelProps {
   // 부모 chip 클릭 → graph 에서 해당 commit 선택
   readonly onSelectHash: (hash: string) => void
   readonly toast: (msg: string) => void
+  // ≤640px 모바일 레이아웃 여부 — 모바일 top bar 렌더 여부를 결정한다
+  readonly isNarrow: boolean
 }
 
 export function CommitDetailPanel(props: CommitDetailPanelProps) {
@@ -170,50 +174,35 @@ export function CommitDetailPanel(props: CommitDetailPanelProps) {
     },
   )
 
-  function onKeyDown(e: KeyboardEvent) {
-    if (e.isComposing) return
-    const tag = (e.target as HTMLElement).tagName
-    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return
-    switch (e.key) {
-      case "j":
-      case "ArrowDown": {
-        e.preventDefault()
-        e.stopPropagation()
-        const list = ordered()
-        const idx = list.findIndex((f) => f.id === selectedId())
-        const next = list[Math.max(0, Math.min(list.length - 1, idx + 1))]
-        if (next) setSelectedId(next.id)
-        break
-      }
-      case "k":
-      case "ArrowUp": {
-        e.preventDefault()
-        e.stopPropagation()
-        const list = ordered()
-        const idx = list.findIndex((f) => f.id === selectedId())
-        const next = list[Math.max(0, Math.min(list.length - 1, idx - 1))]
-        if (next) setSelectedId(next.id)
-        break
-      }
-      case "Enter":
-        if (selectedId()) {
-          e.preventDefault()
-          e.stopPropagation()
-          props.onSelectFile(selectedId()!)
+  // 파일 목록 커서 이동과 파일 열기를 hub 핸들러로 처리한다.
+  // back(Esc)은 앱 핸들러가 pane 을 닫는다.
+  const hub = useDispatch()
+  createEffect(
+    () => null,
+    () => {
+      const unregister = hub.register((action: Action): boolean => {
+        switch (action.type) {
+          case "moveCursor": {
+            const list = ordered()
+            const idx = list.findIndex((f) => f.id === selectedId())
+            const next = list[Math.max(0, Math.min(list.length - 1, idx + action.delta))]
+            if (next) setSelectedId(next.id)
+            return true
+          }
+          case "openSelected":
+            if (selectedId()) props.onSelectFile(selectedId()!)
+            return true
+          case "openFile":
+            setSelectedId(action.file)
+            props.onSelectFile(action.file)
+            return true
+          default:
+            return false
         }
-        break
-      case "Escape":
-        e.preventDefault()
-        e.stopPropagation()
-        props.onClose()
-        break
-    }
-  }
-
-  async function copyText(text: string, label: string) {
-    await navigator.clipboard.writeText(text)
-    props.toast(`복사됨: ${label}`)
-  }
+      })
+      onCleanup(unregister)
+    },
+  )
 
   function toggleDir(groupKey: string, dirId: string) {
     const prev = collapsed().get(groupKey) ?? new Set<string>()
@@ -232,7 +221,6 @@ export function CommitDetailPanel(props: CommitDetailPanelProps) {
       ref={(el) => {
         panelEl = el
       }}
-      onKeyDown={onKeyDown}
     >
       <Show when={err()}>
         <div class="cd-err">{err()}</div>
@@ -240,25 +228,45 @@ export function CommitDetailPanel(props: CommitDetailPanelProps) {
       <Show when={detail()} fallback={<div class="cd-loading">Loading…</div>}>
         {(det) => (
           <>
-            {/* 헤더: 커밋 아이콘 · short SHA · 복사 · 닫기 */}
-            <div class="cd-header">
-              <span class="cd-icon" aria-hidden="true">
-                ◈
-              </span>
-              <span class="cd-sha-short">{det().shortHash}</span>
-              <button
-                type="button"
-                class="btn btn-quiet"
-                title="SHA 복사"
-                onClick={() => void copyText(det().hash, det().shortHash)}
-              >
-                <IconCopy />
-              </button>
-              <span class="cd-grow" />
-              <button type="button" class="btn btn-quiet" aria-label="닫기" onClick={props.onClose}>
-                ✕
-              </button>
-            </div>
+            {/* 헤더: 커밋 아이콘 · short SHA · 복사 · 닫기 — 모바일에서는 app-mobile-bar 가 대신한다 */}
+            <Show when={!props.isNarrow}>
+              <div class="cd-header">
+                <span class="cd-icon" aria-hidden="true">
+                  ◈
+                </span>
+                <span class="cd-sha-short">{det().shortHash}</span>
+                <button
+                  type="button"
+                  class="btn btn-quiet"
+                  title="SHA 복사"
+                  {...act({ type: "copy", text: det().hash, label: det().shortHash })}
+                >
+                  <IconCopy />
+                </button>
+                <span class="cd-grow" />
+                <button
+                  type="button"
+                  class="btn btn-quiet"
+                  aria-label="닫기"
+                  {...act({ type: "back" })}
+                >
+                  ✕
+                </button>
+              </div>
+            </Show>
+            {/* 모바일: 위쪽 여백만 추가 (top bar 가 화면 위를 차지) */}
+            <Show when={props.isNarrow}>
+              <div class="cd-mobile-actions">
+                <button
+                  type="button"
+                  class="btn btn-quiet"
+                  title="SHA 복사"
+                  {...act({ type: "copy", text: det().hash, label: det().shortHash })}
+                >
+                  <IconCopy /> {det().shortHash}
+                </button>
+              </div>
+            </Show>
 
             {/* ref chip 줄 */}
             <RefChips class="cd-refs" refs={det().refs} color="var(--accent)" />
@@ -297,7 +305,7 @@ export function CommitDetailPanel(props: CommitDetailPanelProps) {
                 type="button"
                 class="btn btn-quiet"
                 title="전체 SHA 복사"
-                onClick={() => void copyText(det().hash, det().hash.slice(0, 8))}
+                {...act({ type: "copy", text: det().hash, label: det().hash.slice(0, 8) })}
               >
                 <IconCopy />
               </button>
@@ -336,13 +344,6 @@ export function CommitDetailPanel(props: CommitDetailPanelProps) {
                 collapsed={collapsed()}
                 isWorking={false}
                 busy={false}
-                onSelect={(id) => {
-                  setSelectedId(id)
-                  props.onSelectFile(id)
-                }}
-                onStage={() => {}}
-                onUnstage={() => {}}
-                onDiscard={() => {}}
                 onModeChange={setFilesMode}
                 onToggleDir={toggleDir}
               />
@@ -366,6 +367,7 @@ export interface TargetDetailPanelProps {
   // App 이 소유하는 작업 트리 commit 초안 — 모드 전환 후에도 유지된다
   readonly commitMsg: () => string
   readonly onCommitMsgChange: (msg: string) => void
+  readonly isNarrow: boolean
 }
 
 export function TargetDetailPanel(props: TargetDetailPanelProps) {
@@ -428,52 +430,57 @@ export function TargetDetailPanel(props: TargetDetailPanelProps) {
     },
   )
 
-  function onKeyDown(e: KeyboardEvent) {
-    if (e.isComposing) return
-    const tag = (e.target as HTMLElement).tagName
-    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return
-    switch (e.key) {
-      case "j":
-      case "ArrowDown": {
-        e.preventDefault()
-        e.stopPropagation()
-        const list = ordered()
-        const idx = list.findIndex((f) => f.id === selectedId())
-        const next = list[Math.max(0, Math.min(list.length - 1, idx + 1))]
-        if (next) setSelectedId(next.id)
-        break
-      }
-      case "k":
-      case "ArrowUp": {
-        e.preventDefault()
-        e.stopPropagation()
-        const list = ordered()
-        const idx = list.findIndex((f) => f.id === selectedId())
-        const next = list[Math.max(0, Math.min(list.length - 1, idx - 1))]
-        if (next) setSelectedId(next.id)
-        break
-      }
-      case "Enter":
-        if (selectedId()) {
-          e.preventDefault()
-          e.stopPropagation()
-          props.onSelectFile(selectedId()!)
+  // 파일 목록 커서 이동과 파일 열기를 hub 핸들러로 처리한다.
+  // back(Esc), openSheet, cycleAppearance 등은 앱 핸들러가 처리한다.
+  const hub = useDispatch()
+  createEffect(
+    () => null,
+    () => {
+      const unregister = hub.register((action: Action): boolean => {
+        switch (action.type) {
+          case "moveCursor": {
+            const list = ordered()
+            const idx = list.findIndex((f) => f.id === selectedId())
+            const next = list[Math.max(0, Math.min(list.length - 1, idx + action.delta))]
+            if (next) setSelectedId(next.id)
+            return true
+          }
+          case "openSelected":
+            if (selectedId()) props.onSelectFile(selectedId()!)
+            return true
+          case "openFile":
+            setSelectedId(action.file)
+            props.onSelectFile(action.file)
+            return true
+          case "stage": {
+            const f = files().find((x) => x.path === action.path)
+            if (f) void runOp(() => stagePaths(props.root, pathsOf(f)))
+            return true
+          }
+          case "unstage": {
+            const f = files().find((x) => x.path === action.path)
+            if (f) void runOp(() => unstagePaths(props.root, pathsOf(f)))
+            return true
+          }
+          case "discard": {
+            const f = files().find((x) => x.path === action.path)
+            if (f) askDiscard(f)
+            return true
+          }
+          default:
+            return false
         }
-        break
-      case "Escape":
-        e.preventDefault()
-        e.stopPropagation()
-        props.onClose()
-        break
-    }
-  }
+      })
+      onCleanup(unregister)
+    },
+  )
 
   // rename 은 old·new 두 경로를 함께 stage/unstage 해야 index 에서 짝이 맞는다
   function pathsOf(f: ChangeFile): string[] {
     return f.oldPath ? [f.oldPath, f.path] : [f.path]
   }
 
-  async function act(run: () => Effect.Effect<unknown, ApiError>): Promise<boolean> {
+  async function runOp(run: () => Effect.Effect<unknown, ApiError>): Promise<boolean> {
     setBusy(true)
     const result = await runFetch(run())
     setBusy(false)
@@ -487,7 +494,7 @@ export function TargetDetailPanel(props: TargetDetailPanelProps) {
 
   async function doCommit() {
     if (!props.commitMsg().trim() || stagedCount() === 0) return
-    if (!(await act(() => commitIndex(props.root, props.commitMsg())))) return
+    if (!(await runOp(() => commitIndex(props.root, props.commitMsg())))) return
     props.onCommitMsgChange("")
     props.toast("Committed")
   }
@@ -498,7 +505,7 @@ export function TargetDetailPanel(props: TargetDetailPanelProps) {
         ? `'${f.path}' 삭제하시겠습니까? 되돌릴 수 없습니다.`
         : `'${f.path}' 변경을 버리시겠습니까? 되돌릴 수 없습니다.`
     if (!window.confirm(msg)) return
-    void act(() =>
+    void runOp(() =>
       discardFiles(props.root, [
         {
           path: f.path,
@@ -527,21 +534,22 @@ export function TargetDetailPanel(props: TargetDetailPanelProps) {
       ref={(el) => {
         panelEl = el
       }}
-      onKeyDown={onKeyDown}
     >
-      {/* 헤더 */}
-      <div class="td-header">
-        <span class="td-header-title">
-          {props.target.kind === "working"
-            ? "작업 트리"
-            : snapBase()
-              ? `${snapBase()?.slice(0, 7)}..${snapHead()?.slice(0, 7)}`
-              : (snapTitle() ?? "…")}
-        </span>
-        <button type="button" class="btn btn-quiet" aria-label="닫기" onClick={props.onClose}>
-          ✕
-        </button>
-      </div>
+      {/* 헤더 — 모바일에서는 app-mobile-bar 가 대신하므로 숨긴다 */}
+      <Show when={!props.isNarrow}>
+        <div class="td-header">
+          <span class="td-header-title">
+            {props.target.kind === "working"
+              ? "작업 트리"
+              : snapBase()
+                ? `${snapBase()?.slice(0, 7)}..${snapHead()?.slice(0, 7)}`
+                : (snapTitle() ?? "…")}
+          </span>
+          <button type="button" class="btn btn-quiet" aria-label="닫기" {...act({ type: "back" })}>
+            ✕
+          </button>
+        </div>
+      </Show>
 
       <Show when={err()}>
         <div class="td-err">{err()}</div>
@@ -584,13 +592,6 @@ export function TargetDetailPanel(props: TargetDetailPanelProps) {
           collapsed={collapsed()}
           isWorking={props.target.kind === "working"}
           busy={busy()}
-          onSelect={(id) => {
-            setSelectedId(id)
-            props.onSelectFile(id)
-          }}
-          onStage={(f) => void act(() => stagePaths(props.root, pathsOf(f)))}
-          onUnstage={(f) => void act(() => unstagePaths(props.root, pathsOf(f)))}
-          onDiscard={askDiscard}
           onModeChange={setFilesMode}
           onToggleDir={toggleDir}
         />

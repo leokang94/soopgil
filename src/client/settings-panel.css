@@ -107,3 +107,20 @@
 .settings-spacer {
   flex: 1;
 }
+
+/* ≤640px: 설정을 바텀 시트로 표시한다 */
+@media (max-width: 640px) {
+  .settings-scrim {
+    align-items: flex-end;
+    justify-content: stretch;
+    background: oklch(0 0 0 / 0.5);
+  }
+
+  .settings-panel {
+    width: 100%;
+    max-width: unset;
+    max-height: 85dvh;
+    border-radius: var(--r-2) var(--r-2) 0 0;
+    padding-bottom: calc(var(--sp-4) + env(safe-area-inset-bottom, 0px));
+  }
+}

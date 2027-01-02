@@ -240,6 +240,8 @@
   font-variant-numeric: tabular-nums;
   user-select: none;
   cursor: pointer;
+  /* gutter 에서 iOS 롱프레스 callout(링크 미리보기)을 막는다 — 앱 롱프레스 제스처를 쓴다 */
+  -webkit-touch-callout: none;
 }
 
 /* +/- 마커: 기본 faint, add/del 행에서 채색 */
@@ -299,7 +301,12 @@
   cursor: pointer;
   padding-left: 110px;
 }
-.dl.expand:hover {
+@media (hover: hover) and (pointer: fine) {
+  .dl.expand:hover {
+    background: var(--surface-2);
+  }
+}
+.dl.expand:active {
   background: var(--surface-2);
 }
 
@@ -408,8 +415,10 @@
   background: var(--border);
   border-radius: 4px;
 }
-.dv-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: var(--muted);
+@media (hover: hover) and (pointer: fine) {
+  .dv-scrollbar::-webkit-scrollbar-thumb:hover {
+    background: var(--muted);
+  }
 }
 
 /* ── hover + comment 버튼 ── */
@@ -442,13 +451,15 @@
 .dh .dl-plus {
   left: 40px;
 }
-.dl:hover .dl-plus,
-.dh:hover .dl-plus {
-  display: flex;
-}
-.dl:hover .dl-plus:hover,
-.dh:hover .dl-plus:hover {
-  transform: scale(1.1);
+@media (hover: hover) and (pointer: fine) {
+  .dl:hover .dl-plus,
+  .dh:hover .dl-plus {
+    display: flex;
+  }
+  .dl:hover .dl-plus:hover,
+  .dh:hover .dl-plus:hover {
+    transform: scale(1.1);
+  }
 }
 
 /* ── 가변 높이 블록 항목: GitHub review thread 처럼 코드 열에 맞춰 들여 쓴 카드 ── */
@@ -661,28 +672,229 @@
   }
 }
 
-/* ── 터치: gutter + 버튼 항상 보임 ── */
-/* hover 없는 장치에서는 항상 표시해야 접근 가능하다. 크기는 행 높이(20px, 가상화 LINE_H)와 코드 시작
-   위치에 묶여 있어 키우지 않는다 — 키우면 아래 행 버튼·코드 첫 글자와 겹친다. 손가락 타깃은 행 전체다:
-   행을 누르면 그 줄이 선택되고 Comment 버튼이 뜬다 */
+/* ── 터치: gutter + 버튼 — 선택된 줄에만 표시 ── */
+/* hover 없는 장치에서 선택된 행(.sel)에만 + 버튼을 보인다.
+   .dl-plus-visible 은 JS 가 tapped/selected 행에 추가하는 클래스. */
 @media (hover: none) {
   .dl .dl-plus,
   .dh .dl-plus {
+    display: none;
+  }
+
+  .dl.sel .dl-plus,
+  .dh.sel .dl-plus,
+  .dl.dl-plus-visible .dl-plus,
+  .dh.dl-plus-visible .dl-plus {
     display: flex;
-    opacity: 0.7;
+    opacity: 0.9;
   }
 }
 
-/* 굵은 포인터(손가락): 최소 타깃 36px */
+/* ── 모바일: narrow diff 레이아웃 ── */
+
+/* narrow 에서 사이드바를 flow 에서 제거하고 bottom sheet 로 대체한다 */
+.cv-side-sheet {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  /* cv-side 를 flow 에서 완전히 숨긴다 — bottom sheet 버튼으로 연다 */
+  .cv-side {
+    display: none;
+  }
+
+  /* diff 가 전체 높이를 차지한다 */
+  .cv-main {
+    flex: 1;
+  }
+
+  /* 좁은 화면은 상단 바(‹·제목)와 하단 바 ⋯ 메뉴가 이 헤더의 일을 맡는다 — 두 번 보이지 않게 숨긴다 */
+  .cv-head {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) and (pointer: coarse) {
+  /* 힌트 행 숨김 */
+  .hint {
+    display: none;
+  }
+
+  /* 입력 필드: iOS 자동 확대 방지 */
+  .field,
+  textarea.field,
+  select.field {
+    font-size: max(16px, var(--fs-2));
+  }
+}
+
+/* ── 모바일 bottom bar ── */
+
+.cv-bottom-bar {
+  display: none;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: var(--sp-1) var(--sp-2);
+  padding-bottom: calc(var(--sp-1) + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  flex-shrink: 0;
+  /* 가로 swipe 로 파일을 넘기는 자리 — 브라우저가 pan 으로 가져가지 않게 한다 */
+  touch-action: none;
+}
+
+@media (max-width: 640px) {
+  .cv-bottom-bar {
+    display: flex;
+  }
+}
+
+.cv-bottom-bar-nav {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  flex-shrink: 0;
+}
+
+.cv-bottom-bar-counter {
+  font-size: var(--fs-1);
+  color: var(--muted);
+  min-width: 4ch;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.cv-bottom-bar-spacer {
+  flex: 1;
+}
+
+.cv-review-badge {
+  position: relative;
+  display: inline-flex;
+}
+
+.cv-review-badge-count {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 14px;
+  height: 14px;
+  border-radius: 7px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-size: 9px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 2px;
+  pointer-events: none;
+}
+
+/* 굵은 포인터(손가락): 최소 타깃 44px */
 @media (pointer: coarse) {
+  .cv-bottom-bar .btn,
   .cv-side-toggle-bar .btn,
   .dv-pill .btn {
-    min-height: 36px;
+    min-height: 44px;
     padding: 0 var(--sp-2);
   }
   .dv-block .dv-composer-row .btn,
   .dv-block .dv-card-row .btn {
-    min-height: 36px;
+    min-height: 44px;
     padding: 0 var(--sp-2);
   }
+}
+
+/* ── 줄 바꿈 — DiffView 가 .dv 에 data-wrap 을 단다 ──
+   행 높이가 줄 수만큼 늘어나므로 DiffView 가 행을 실측해 가상화 offset 에 반영한다 */
+.dv[data-wrap] {
+  overflow-x: hidden;
+}
+.dv[data-wrap] .dl {
+  height: auto;
+  min-height: 20px;
+  width: 100%;
+  white-space: pre-wrap;
+}
+.dv[data-wrap] .dl .code {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* split: 양쪽이 각자 반쪽 안에서 줄을 바꾸고, 행 높이는 긴 쪽을 따른다 */
+.dv[data-wrap] .dh-code-clip {
+  overflow: visible;
+}
+.dv[data-wrap] .dh-code-inner {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  transform: none;
+}
+.dv[data-wrap] .dv-scrollbars {
+  display: none;
+}
+
+/* ── 모바일 ⋯ 메뉴 ── */
+.cv-mobile-menu-wrap {
+  position: relative;
+}
+
+.cv-mobile-menu {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  right: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-1);
+  box-shadow: 0 4px 16px oklch(0 0 0 / 0.2);
+  display: flex;
+  flex-direction: column;
+  min-width: 140px;
+  z-index: 200;
+  overflow: hidden;
+}
+
+.cv-mobile-menu.cv-mobile-menu .btn {
+  border-radius: 0;
+  justify-content: flex-start;
+  padding: var(--sp-2) var(--sp-3);
+  min-height: 44px;
+}
+
+/* ── Review sheet 내부 스타일 ── */
+.cv-review-sheet-inner {
+  padding: var(--sp-2) var(--sp-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.cv-review-sheet-inner .item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  border: 1px solid var(--border);
+  border-radius: var(--r-1);
+  padding: var(--sp-2);
+}
+
+.cv-review-sheet-inner .loc {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: var(--fs-1);
+  color: var(--muted);
+}
+
+.cv-review-sheet-inner .item .txt {
+  font-size: var(--fs-2);
+  white-space: pre-wrap;
+}
+
+.cv-review-sheet-inner .send {
+  display: flex;
+  gap: var(--sp-2);
+  align-items: center;
 }

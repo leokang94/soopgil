@@ -11,13 +11,22 @@ import {
   type SplitRow,
   splitRows,
 } from "../../shared/diff.ts"
-import { computeOffsets, revealScrollTop, visibleRange } from "../../shared/difflayout.ts"
+import {
+  computeOffsets,
+  type HeightChange,
+  indexAtScrollTop,
+  revealScrollTop,
+  scrollAnchorDelta,
+  visibleRange,
+  wrappedLineCount,
+} from "../../shared/difflayout.ts"
 import {
   commentAnchorRowId,
   type ReviewComment,
   type Selection,
   selectionLastRowId,
 } from "../../shared/review.ts"
+import { act } from "../input/actions.ts"
 
 export const LINE_H = 20
 const OVERSCAN_PX = 400
@@ -39,6 +48,8 @@ export interface InlineComment {
 export interface DiffViewProps {
   readonly rows: readonly DiffRow[]
   readonly mode: "unified" | "split"
+  // 긴 줄 줄 바꿈 — 켜면 코드 행 높이가 줄 수만큼 늘어 실측으로 가상화한다
+  readonly wrap: boolean
   readonly selected: ReadonlySet<string>
   readonly matches: readonly Match[]
   readonly currentMatch: number
@@ -46,7 +57,8 @@ export interface DiffViewProps {
   readonly onLineClick: (rowId: string, shift: boolean) => void
   readonly onExpand: (rowId: string) => void
   readonly reveal: { readonly rowId: string; readonly n: number } | null
-  readonly ref?: (el: HTMLDivElement) => void
+  // 뷰포트 맨 위 코드 행 id — hunk 이동(] [)이 지금 위치를 알아야 한다
+  readonly onTopRow: (rowId: string | null) => void
 
   // ── comment props ──
   /** 현재 파일에 달린 queue 항목 목록 (index 는 전체 queue 기준) */
@@ -72,6 +84,8 @@ export interface DiffViewProps {
   readonly composerRef?: (el: HTMLTextAreaElement) => void
   /** 선택 (pill 위치 계산에 사용) */
   readonly sel: Selection | null
+  /** 롱프레스 lineAction 에 쓸 현재 파일 경로 — null 이면 long-press 비활성 */
+  readonly currentFilePath: string | null
 }
 
 // ── layout item types ────────────────────────────────────────────────────────
@@ -80,6 +94,22 @@ export interface DiffViewProps {
 // composer 가 열리거나 블록 높이가 바뀌어 위치가 밀려도 textarea·행 DOM 이 다시 만들어지지 않는다
 const COMPOSER = { composer: true } as const
 type Entry = DiffRow | SplitRow | typeof COMPOSER | InlineComment
+
+// 코드 행의 실측 높이를 묶는 키 — split 행은 양쪽 행 id 의 조합이다
+function rowKey(line: DiffRow | SplitRow): string {
+  if ("id" in line) return line.id
+  return line.full ? line.full.id : `${line.left?.id ?? ""}|${line.right?.id ?? ""}`
+}
+
+// 줄 바꿈을 켰을 때 아직 그려지지 않은 행이 몇 줄일지 — split 은 긴 쪽을 따른다
+function estimateLines(line: DiffRow | SplitRow, cols: number): number {
+  if ("id" in line) return wrappedLineCount(line.text, cols)
+  if (line.full) return wrappedLineCount(line.full.text, cols)
+  return Math.max(
+    line.left ? wrappedLineCount(line.left.text, cols) : 1,
+    line.right ? wrappedLineCount(line.right.text, cols) : 1,
+  )
+}
 
 type Ranges = ReadonlyMap<string, { start: number; end: number; current: boolean }[]>
 
@@ -136,12 +166,21 @@ export function DiffView(props: DiffViewProps) {
 
   // 블록 항목 실측 높이 — 키: "composer" | "card-N"
   const [blockHeights, setBlockHeights] = createSignal<ReadonlyMap<string, number>>(new Map())
+  // 줄 바꿈이 켜졌을 때 코드 행의 실측 높이 — 키: rowKey
+  const [rowHeights, setRowHeights] = createSignal<ReadonlyMap<string, number>>(new Map())
+  // 코드 칸 폭(글자 수) — 그려진 행에서 재고, 아직 안 그려진 행의 줄 수 추정에 쓴다
+  const [codeCols, setCodeCols] = createSignal<number | null>(null)
+  const [width, setWidth] = createSignal(0)
 
   createEffect(
     () => null,
     () => {
       setHeight(container.clientHeight)
-      const ro = new ResizeObserver(() => setHeight(container.clientHeight))
+      setWidth(container.clientWidth)
+      const ro = new ResizeObserver(() => {
+        setHeight(container.clientHeight)
+        setWidth(container.clientWidth)
+      })
       ro.observe(container)
       onCleanup(() => ro.disconnect())
     },
@@ -201,13 +240,20 @@ export function DiffView(props: DiffViewProps) {
   const blockKey = (entry: typeof COMPOSER | InlineComment) =>
     entry === COMPOSER ? "composer" : `card-${(entry as InlineComment).index}`
 
-  // 각 항목의 높이 — 코드 행은 LINE_H, 블록은 실측값(없으면 추정치)
+  // 각 항목의 높이 — 코드 행은 LINE_H(줄 바꿈이면 실측, 없으면 추정), 블록은 실측값(없으면 추정치)
   const heights = createMemo((): readonly number[] => {
     const measured = blockHeights()
+    const wrap = props.wrap
+    const rowMeasured = rowHeights()
+    const cols = codeCols()
     return entries().map((entry) => {
-      if (entry === COMPOSER) return measured.get("composer") ?? COMPOSER_INIT_H
+      if ("composer" in entry) return measured.get("composer") ?? COMPOSER_INIT_H
       if ("comment" in entry) return measured.get(blockKey(entry)) ?? CARD_INIT_H
-      return LINE_H
+      if (!wrap) return LINE_H
+      return (
+        rowMeasured.get(rowKey(entry)) ??
+        (cols === null ? LINE_H : LINE_H * estimateLines(entry, cols))
+      )
     })
   })
 
@@ -219,7 +265,30 @@ export function DiffView(props: DiffViewProps) {
     return entries().slice(start, end)
   })
 
+  // 맨 위 항목부터 내려가며 첫 코드 행을 찾는다 — 블록(composer·comment)은 건너뛴다
+  createEffect(
+    () => {
+      const list = entries()
+      for (let i = indexAtScrollTop(offsets(), scrollTop()); i < list.length; i++) {
+        const entry = list[i]!
+        if ("id" in entry) return entry.id
+        if ("left" in entry) return (entry.full ?? entry.left ?? entry.right)?.id ?? null
+      }
+      return null
+    },
+    (id) => props.onTopRow(id),
+  )
+
   const positionOf = createMemo(() => new Map(entries().map((entry, i) => [entry, i])))
+
+  // rowKey → 항목 index — 실측 변화가 어느 offset 에 걸리는지 찾는다
+  const rowKeyIndex = createMemo(() => {
+    const map = new Map<string, number>()
+    for (const [i, entry] of entries().entries()) {
+      if ("id" in entry || "left" in entry) map.set(rowKey(entry), i)
+    }
+    return map
+  })
 
   // rowId → 항목 index (reveal·pill 위치 계산)
   const rowIdToItemIndex = createMemo(() => {
@@ -283,7 +352,8 @@ export function DiffView(props: DiffViewProps) {
   }
 
   function onWheel(e: WheelEvent) {
-    if (props.mode !== "split") return
+    // 줄 바꿈이면 가로로 움직일 것이 없다
+    if (props.mode !== "split" || props.wrap) return
     if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) * 0.5) return // 주로 세로 스크롤
     e.preventDefault()
     const rect = container.getBoundingClientRect()
@@ -314,19 +384,108 @@ export function DiffView(props: DiffViewProps) {
     return (el: HTMLDivElement) => ro.observe(el)
   }
 
+  // ── 줄 바꿈 행 높이 측정 ──────────────────────────────────────────────────
+
+  // 그려진 코드 행 DOM → rowKey. 줄 바꿈이 켜진 동안만 ResizeObserver 로 잰다 —
+  // 꺼져 있으면 모든 행이 LINE_H 라 잴 것이 없다
+  const rowEls = new Map<HTMLElement, string>()
+
+  // 고정폭 글자 하나의 폭 — 코드 칸 폭을 글자 수로 바꿀 때 쓴다
+  function charWidth(): number {
+    const probe = document.createElement("span")
+    probe.className = "code"
+    probe.style.cssText = "position:absolute;visibility:hidden;white-space:pre"
+    probe.textContent = "0".repeat(100)
+    container.appendChild(probe)
+    const w = probe.getBoundingClientRect().width / 100
+    probe.remove()
+    return w
+  }
+
+  const rowRO = new ResizeObserver((observed) => {
+    if (codeCols() === null) {
+      const el = observed[0]?.target.querySelector<HTMLElement>(".code")
+      // unified 의 .code 는 flex 칸, split 은 inline 이라 폭을 감싼 블록에서 잰다
+      const w = el ? el.clientWidth || (el.parentElement?.clientWidth ?? 0) : 0
+      if (w > 0) setCodeCols(Math.max(1, Math.floor(w / charWidth())))
+    }
+    const prev = rowHeights()
+    const index = rowKeyIndex()
+    const before = heights()
+    const next = new Map(prev)
+    const changes: HeightChange[] = []
+    for (const o of observed) {
+      const key = rowEls.get(o.target as HTMLElement)
+      const h = (o.target as HTMLElement).offsetHeight
+      if (key === undefined || h <= 0 || prev.get(key) === h) continue
+      next.set(key, h)
+      const i = index.get(key)
+      if (i !== undefined) changes.push({ index: i, from: before[i] ?? LINE_H, to: h })
+    }
+    if (changes.length === 0) return
+    const top = container.scrollTop
+    const delta = scrollAnchorDelta(offsets(), changes, top)
+    setRowHeights(next)
+    if (delta !== 0) {
+      container.scrollTop = top + delta
+      setScrollTop(container.scrollTop)
+    }
+  })
+  onCleanup(() => rowRO.disconnect())
+
+  // 폭·모드·파일·줄 바꿈이 바뀌면 지난 실측은 맞지 않는다 — 비우고 그려진 행을 다시 잰다
+  // (observe 는 처음 한 번 바로 알려 준다)
+  function remeasure() {
+    setRowHeights(new Map())
+    setCodeCols(null)
+    rowRO.disconnect()
+    if (props.wrap) for (const el of rowEls.keys()) rowRO.observe(el)
+  }
+  createEffect(
+    () => [props.wrap, props.mode, props.rows, width()] as const,
+    () => remeasure(),
+  )
+
+  // 행을 만드는 렌더 scope 에서 정리를 등록하고, ref 는 DOM 을 기록만 한다(observeBlock 과 같은 이유)
+  function trackRow(line: DiffRow | SplitRow) {
+    let node: HTMLElement | undefined
+    onCleanup(() => {
+      if (!node) return
+      rowEls.delete(node)
+      rowRO.unobserve(node)
+    })
+    return (el: HTMLDivElement) => {
+      node = el
+      rowEls.set(el, rowKey(line))
+      if (props.wrap) rowRO.observe(el)
+    }
+  }
+
   // ── 행 렌더러 ─────────────────────────────────────────────────────────────
 
-  const lineNumber = (row: DiffRow, n: number | null) => (
-    <span
-      class="ln"
-      onClick={(e) => {
-        e.stopPropagation()
-        props.onLineClick(row.id, e.shiftKey)
-      }}
-    >
-      {n ?? ""}
-    </span>
-  )
+  const lineNumber = (row: DiffRow, n: number | null, side: "old" | "new") => {
+    // 항상 보이는 gutter 셀에 롱프레스 제스처를 붙인다.
+    // -webkit-touch-callout: none 은 changes.css 의 .ln 규칙에서 설정한다.
+    const lp =
+      n !== null && props.currentFilePath
+        ? {
+            "data-gesture": "long-press",
+            ...act({ type: "lineAction", file: props.currentFilePath, line: n, side }),
+          }
+        : {}
+    return (
+      <span
+        class="ln"
+        {...lp}
+        onClick={(e) => {
+          e.stopPropagation()
+          props.onLineClick(row.id, e.shiftKey)
+        }}
+      >
+        {n ?? ""}
+      </span>
+    )
+  }
 
   // + 를 누른 채 다른 줄로 끌면 범위가 늘어나고, 놓을 때 composer 가 열린다 (GitHub 와 같은 동작)
   let dragAnchor: string | null = null
@@ -343,6 +502,10 @@ export function DiffView(props: DiffViewProps) {
       type="button"
       class="dl-plus"
       aria-label={`Comment on line ${row.newLine ?? row.oldLine}`}
+      // 터치: input-root 가 long-press 를 인식해 후속 click 을 삼키고,
+      // ChangesView 의 로컬 포인터 리스너가 onPlusClick 을 호출한다
+      data-gesture="long-press"
+      data-rowid={row.id}
       onMouseDown={(e) => {
         e.preventDefault()
         e.stopPropagation()
@@ -366,7 +529,11 @@ export function DiffView(props: DiffViewProps) {
   const fullRow = (row: DiffRow, top: () => number, isSplit: boolean) => {
     if (row.kind === "hunk") {
       return (
-        <div class={`dl hunk${isSplit ? " split" : ""}`} style={{ top: `${top()}px` }}>
+        <div
+          class={`dl hunk${isSplit ? " split" : ""}`}
+          style={{ top: `${top()}px` }}
+          ref={trackRow(row)}
+        >
           <span>{row.text}</span>
           <For each={props.hunkActions(row.hunk ?? "")}>
             {(a) => (
@@ -385,13 +552,18 @@ export function DiffView(props: DiffViewProps) {
     }
     if (row.kind === "expand") {
       return (
-        <div class="dl expand" style={{ top: `${top()}px` }} onClick={() => props.onExpand(row.id)}>
+        <div
+          class="dl expand"
+          style={{ top: `${top()}px` }}
+          ref={trackRow(row)}
+          onClick={() => props.onExpand(row.id)}
+        >
           {row.text}
         </div>
       )
     }
     return (
-      <div class={`dl ${KIND_CLASS[row.kind]}`} style={{ top: `${top()}px` }}>
+      <div class={`dl ${KIND_CLASS[row.kind]}`} style={{ top: `${top()}px` }} ref={trackRow(row)}>
         {row.text}
       </div>
     )
@@ -405,13 +577,14 @@ export function DiffView(props: DiffViewProps) {
       <div
         class={["dl", KIND_CLASS[row.kind], { sel: props.selected.has(row.id) }]}
         style={{ top: `${top()}px` }}
+        ref={trackRow(row)}
         onMouseEnter={() => dragOver(row)}
         onClick={(e) => {
           if (!window.getSelection()?.toString()) props.onLineClick(row.id, e.shiftKey)
         }}
       >
-        {lineNumber(row, row.oldLine)}
-        {lineNumber(row, row.newLine)}
+        {lineNumber(row, row.oldLine, "old")}
+        {lineNumber(row, row.newLine, "new")}
         <span class="mk">{row.marker}</span>
         {plusBtn(row)}
         <Code row={row} ranges={ranges()} />
@@ -430,7 +603,7 @@ export function DiffView(props: DiffViewProps) {
           if (!window.getSelection()?.toString()) props.onLineClick(row.id, e.shiftKey)
         }}
       >
-        {lineNumber(row, lr === "l" ? row.oldLine : row.newLine)}
+        {lineNumber(row, lr === "l" ? row.oldLine : row.newLine, lr === "l" ? "old" : "new")}
         <span class="mk">{row.kind === "context" ? " " : row.marker}</span>
         {plusBtn(row)}
         <span class="dh-code-clip">
@@ -447,7 +620,7 @@ export function DiffView(props: DiffViewProps) {
     r.full ? (
       fullRow(r.full, top, true)
     ) : (
-      <div class="dl split" style={{ top: `${top()}px` }}>
+      <div class="dl split" style={{ top: `${top()}px` }} ref={trackRow(r)}>
         {half(r.left, "l")}
         {half(r.right, "r")}
       </div>
@@ -542,6 +715,7 @@ export function DiffView(props: DiffViewProps) {
   return (
     <div
       class="dv"
+      data-wrap={props.wrap ? "" : undefined}
       style={{
         // split 가로 scroll offset — CSS 가 .dh-l/.dh-r .dh-code-inner 에 transform 을 적용
         "--left-scroll-x": props.mode === "split" ? `${leftScrollX()}px` : "0px",
@@ -549,7 +723,6 @@ export function DiffView(props: DiffViewProps) {
       }}
       ref={(el) => {
         container = el
-        props.ref?.(el)
       }}
       onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
       onWheel={onWheel}

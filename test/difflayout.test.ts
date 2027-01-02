@@ -4,7 +4,9 @@ import {
   computeOffsets,
   indexAtScrollTop,
   revealScrollTop,
+  scrollAnchorDelta,
   visibleRange,
+  wrappedLineCount,
 } from "../src/shared/difflayout.ts"
 import {
   commentAnchorIndex,
@@ -12,6 +14,54 @@ import {
   type ReviewComment,
   selectionLastRowId,
 } from "../src/shared/review.ts"
+
+// ── wrappedLineCount ─────────────────────────────────────────────────────────
+
+describe("wrappedLineCount (줄 바꿈 높이 추정)", () => {
+  it("폭에 맞으면 한 줄, 넘치면 칸 수만큼 줄이 는다", () => {
+    expect(wrappedLineCount("abcd", 4)).toBe(1)
+    expect(wrappedLineCount("abcde", 4)).toBe(2)
+    expect(wrappedLineCount("a".repeat(9), 4)).toBe(3)
+  })
+
+  it("빈 줄도 한 줄을 차지한다", () => {
+    expect(wrappedLineCount("", 40)).toBe(1)
+  })
+
+  it("한글은 두 칸으로 센다", () => {
+    expect(wrappedLineCount("가나다", 4)).toBe(2)
+  })
+
+  it("탭은 다음 8칸 경계까지 간다", () => {
+    expect(wrappedLineCount("\tx", 8)).toBe(2)
+    expect(wrappedLineCount("ab\tc", 9)).toBe(1)
+  })
+})
+
+// ── scrollAnchorDelta ────────────────────────────────────────────────────────
+
+describe("scrollAnchorDelta (실측 보정)", () => {
+  // 높이 20 인 행 10개, 지금 scrollTop 100 = 6번째 행(index 5)부터 보인다
+  const offsets = computeOffsets(Array(10).fill(20))
+
+  it("뷰포트 위로 지나간 행이 자라면 그만큼 내려 보던 내용을 제자리에 둔다", () => {
+    expect(scrollAnchorDelta(offsets, [{ index: 1, from: 20, to: 60 }], 100)).toBe(40)
+  })
+
+  it("보이는 행이나 아래 행의 변화는 scrollTop 을 건드리지 않는다", () => {
+    expect(scrollAnchorDelta(offsets, [{ index: 5, from: 20, to: 60 }], 100)).toBe(0)
+    expect(scrollAnchorDelta(offsets, [{ index: 8, from: 20, to: 60 }], 100)).toBe(0)
+  })
+
+  it("위쪽 여러 행의 변화를 더하고, 줄어든 행은 빼 준다", () => {
+    const changes = [
+      { index: 0, from: 20, to: 40 },
+      { index: 2, from: 20, to: 10 },
+      { index: 7, from: 20, to: 80 },
+    ]
+    expect(scrollAnchorDelta(offsets, changes, 100)).toBe(10)
+  })
+})
 
 // ── computeOffsets ───────────────────────────────────────────────────────────
 

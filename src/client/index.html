@@ -3,7 +3,9 @@
 
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- initial-scale 없음 — Tern WKWebView 에서 initial-scale=1 을 넣으면 화면 오른쪽에
+       빈 여백이 생긴다. width=device-width 만으로 화면을 꽉 채운다 (iOS 18.7 실측). -->
+  <meta name="viewport" content="width=device-width, viewport-fit=cover" />
   <title>soopgil</title>
 </head>
 
