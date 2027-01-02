@@ -22,7 +22,12 @@ const vite = await createServer({
   plugins: [
     {
       name: "soopgil-theme",
-      transformIndexHtml: async (html) => injectTheme(html, await loadConfig()),
+      transformIndexHtml: async (html, ctx) =>
+        injectTheme(
+          html,
+          await loadConfig(),
+          new URL(ctx.originalUrl ?? "/", "http://localhost").searchParams,
+        ),
     },
   ],
 })

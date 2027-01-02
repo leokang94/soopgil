@@ -126,10 +126,12 @@ export type ServerState = typeof ServerStateSchema.Type
 
 // ── 클라이언트 설정 ────────────────────────────────────────────────────────────
 
-export const ThemeSchema = Schema.Literals(["forest", "contrast", "dracula"] as const)
+export const THEMES = ["forest", "contrast", "dracula"] as const
+export const ThemeSchema = Schema.Literals(THEMES)
 export type Theme = typeof ThemeSchema.Type
 
-export const AppearanceSchema = Schema.Literals(["system", "light", "dark"] as const)
+export const APPEARANCES = ["system", "light", "dark"] as const
+export const AppearanceSchema = Schema.Literals(APPEARANCES)
 export type Appearance = typeof AppearanceSchema.Type
 
 export const ClientConfigSchema = Schema.Struct({

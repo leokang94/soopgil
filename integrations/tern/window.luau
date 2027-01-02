@@ -101,6 +101,24 @@ end
 
 -- ── 열기 ────────────────────────────────────────────────────────────
 
+-- browser block 은 Tern 이 아니라 OS 의 light/dark 를 따른다 — Tern 을 Dark·Light 로 고정해 두면 soopgil 이 어긋난다.
+-- Tern 의 지금 모양을 URL 에 실어 soopgil 이 그 page 에서만 config 대신 쓰게 한다. System 이면 OS 를 따르는 그대로 둔다
+local function with_tern_theme(cx, url: string): string
+	local mode = string.lower(tostring(cx.settings:get("theme") or ""))
+	if mode ~= "dark" and mode ~= "light" then
+		return url
+	end
+	local id = string.lower(tostring(cx.settings:get(if mode == "dark" then "theme_dark" else "theme_light") or ""))
+	local params = "&appearance=" .. mode
+	-- soopgil 에 같은 팔레트가 있는 Tern 테마만 맞춘다 — 나머지는 soopgil 설정의 팔레트를 쓴다
+	if string.find(id, "dracula", 1, true) then
+		params ..= "&theme=dracula"
+	elseif string.find(id, "contrast", 1, true) then
+		params ..= "&theme=contrast"
+	end
+	return url .. params
+end
+
 -- 스크립트로 연 block 은 "driven" 으로 남고 agent 용 website data store 를 쓴다.
 -- profile = null(공용 store) 로 열고 release 해서 사용자가 연 browser block 과 똑같이 만든다.
 local function open_block(cx, owner: number, url: string, mode: Mode)
@@ -176,7 +194,8 @@ local function open_request(cx, req: Request, mode: Mode)
 		cx:toast("info", "soopgil: remote host 는 browser block 으로 엽니다", "기본 브라우저는 " .. req.host_name .. " 의 127.0.0.1 에 닿지 않는다")
 		mode = "tab"
 	end
-	run_soopgil(cx, req, true, function(url, cx0)
+	run_soopgil(cx, req, true, function(plain, cx0)
+		local url = with_tern_theme(cx0, plain)
 		local want = soopgil_query(url) :: { [string]: string }
 		cx0.browser:call({ op = "blocks" }):next(function(res, _err, cx1)
 			if cx1 == nil then
