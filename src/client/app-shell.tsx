@@ -21,7 +21,7 @@ import { attachInputRoot } from "./input/input-root.ts"
 import type { KeyScope } from "./input/keymap.ts"
 import { type NavState, navToSearch, parseNav } from "./nav-state.ts"
 import { SettingsPanel } from "./settings-panel.tsx"
-import { appearance, applyAppearance } from "./theme-state.ts"
+import { appearance, applyAppearance, dropThemeOverride } from "./theme-state.ts"
 import "./app.css"
 
 // ── URL 파싱 ─────────────────────────────────────────────────────────────────
@@ -568,7 +568,8 @@ export function App() {
     showToast(`Appearance: ${next}`)
     appearanceSave = appearanceSave.then(async () => {
       const r = await runFetch(saveSettings({ appearance: next }))
-      if (!r.ok) showToast(`Appearance 를 저장하지 못했습니다 — t 로 다시 시도 (${r.error})`)
+      if (r.ok) dropThemeOverride(["appearance"])
+      else showToast(`Appearance 를 저장하지 못했습니다 — t 로 다시 시도 (${r.error})`)
     })
   }
 

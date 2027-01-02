@@ -63,6 +63,13 @@ local function same_page(a: { [string]: string }, b: { [string]: string }): bool
 	return a.root == b.root and a.view == b.view and a.rev == b.rev and a.range == b.range
 end
 
+-- page 에 남은 테마 override 가 지금 Tern 모양과 다르면 그 block 은 다시 쓰지 않는다 — focus 만 하면 이전 모양이 남는다.
+-- 사용자가 page 에서 직접 바꾸면 soopgil 이 override 를 지우므로(nil) 그 선택은 존중한다
+local function same_theme(have: { [string]: string }, want: { [string]: string }): boolean
+	return (have.appearance == nil or have.appearance == want.appearance)
+		and (have.theme == nil or have.theme == want.theme)
+end
+
 -- URL 의 view 를 CLI 인자로 되돌린다 — 이미 열린 page 를 다른 곳에서 다시 열 때 쓴다.
 local function view_args(q: { [string]: string }): { string }
 	if q.view == "show" and q.rev then
@@ -207,17 +214,17 @@ local function open_request(cx, req: Request, mode: Mode)
 				-- review target 이 다르면 다른 page 로 본다 — 기존 page 의 선택을 바꾸려면 다시 실어야 하고, 그러면 미전송 review 가 사라진다
 				if have and same_page(have, want) and have.target == want.target then
 					-- 토큰까지 같아야 같은 서버다 — 다시 뜬 서버가 같은 port 를 받을 수 있다
-					if port_of(b.url) == port_of(url) and have.t == want.t then
+					if port_of(b.url) == port_of(url) and have.t == want.t and same_theme(have, want) then
 						cx1.layout:focus(b.block)
 						return
 					end
-					-- soopgil update 등으로 서버가 바뀐 page 는 죽어 있지만 미전송 review 가 남아 있을 수 있다 — 덮어쓰지 않는다
+					-- 서버나 테마가 바뀐 page 에도 미전송 review 가 남아 있을 수 있다 — 덮어쓰지 않는다
 					stale = true
 				end
 			end
 			open_block(cx1, req.owner, url, mode)
 			if stale then
-				cx1:toast("info", "soopgil 서버가 바뀌어 새 block 으로 열었습니다", "이전 block 은 남겨 두었습니다 — 미전송 review 를 옮긴 뒤 닫으세요")
+				cx1:toast("info", "soopgil 서버나 Tern 테마가 바뀌어 새 block 으로 열었습니다", "이전 block 은 남겨 두었습니다 — 미전송 review 를 옮긴 뒤 닫으세요")
 			end
 		end)
 	end)

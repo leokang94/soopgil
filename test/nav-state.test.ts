@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { navToSearch, parseNav } from "../src/client/nav-state.ts"
+import { navToSearch, parseNav, withoutThemeOverride } from "../src/client/nav-state.ts"
 
 // ── parseNav ──────────────────────────────────────────────────────────────────
 
@@ -161,4 +161,16 @@ test("navToSearch 왕복: uncommitted", () => {
   const result = navToSearch("root=%2Frepo&t=tok", { kind: "detail", sel: "uncommitted" })
   const nav = parseNav(`?${result}`)
   expect(nav).toEqual({ kind: "detail", sel: "uncommitted" })
+})
+
+// 사용자가 직접 바꾼 테마 값의 ADE override 만 지운다 — nav·토큰과 바꾸지 않은 override 는 그대로 둬야 reload 가 같은 page 로 온다
+test("withoutThemeOverride: 지정한 override 만 지우고 나머지는 남긴다", () => {
+  const search = "?root=%2Frepo&t=tok&sel=abc&appearance=dark&theme=dracula"
+  expect(withoutThemeOverride(search, ["theme", "appearance"])).toBe("?root=%2Frepo&t=tok&sel=abc")
+  // t 키는 appearance 만 바꾼다 — palette override 는 남긴다
+  expect(withoutThemeOverride(search, ["appearance"])).toBe(
+    "?root=%2Frepo&t=tok&sel=abc&theme=dracula",
+  )
+  expect(withoutThemeOverride("?appearance=dark", ["appearance"])).toBe("")
+  expect(withoutThemeOverride("?root=%2Frepo&t=tok", ["theme", "appearance"])).toBeNull()
 })

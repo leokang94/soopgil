@@ -7,6 +7,18 @@
 // 이 네 파라미터만 pushState/popstate 로 관리한다.
 // 나머지(root, t, target, view, rev, range 등)는 그대로 보존한다.
 
+// ADE 가 실은 override 중 keys 만 뺀 search("?…" 또는 ""). 지울 것이 없으면 null — replaceState 를 건너뛴다
+export function withoutThemeOverride(
+  search: string,
+  keys: readonly ("theme" | "appearance")[],
+): string | null {
+  const p = new URLSearchParams(search)
+  if (!keys.some((k) => p.has(k))) return null
+  for (const k of keys) p.delete(k)
+  const s = p.toString()
+  return s ? `?${s}` : ""
+}
+
 export type NavState =
   | { kind: "graph" }
   | { kind: "detail"; sel: string }
